@@ -880,39 +880,8 @@ export default function Home() {
           </p>
 
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-5">
-
-            {[
-              ['GBP', 'British Pound'],
-              ['USD', 'US Dollar'],
-              ['EUR', 'Euro'],['GBP', 'British Pound'],
-  ['EUR', 'Euro'],
-  ['CHF', 'Swiss Franc'],['NGN', 'Nigerian Naira'],
-  ['GHS', 'Ghanaian Cedi'],
-  ['KES', 'Kenyan Shilling'],
-  ['SEK', 'Swedish Krona'],['CNY', 'Chinese Yuan'],
-  ['JPY', 'Japanese Yen'],
-  ['KRW', 'South Korean Won'],
-  ['INR', 'Indian Rupee'],
-  ['PKR', 'Pakistani Rupee'],
-  ['NOK', 'Norwegian Krone'],
-  ['CNY', 'Chinese Yuan'],
-  ['JPY', 'Japanese Yen'],
-  ['KRW', 'South Korean Won'],
-  ['INR', 'Indian Rupee'],
-  ['PKR', 'Pakistani Rupee'],
-  ['BDT', 'Bangladeshi Taka'],
-  ['DKK', 'Danish Krone'],
-  ['PLN', 'Polish Zloty'],
          
-            ].map(([currency, name]) => (
-
-              <div
-                key={currency}
-                className="bg-white border border-slate-200 p-8 hover:border-[#C49A45] transition"
-              >
-
-                <h3 className="text-3xl sm:text-4xl font-black text-[#002147]">
+  <h3 className="text-3xl sm:text-4xl font-black text-[#002147]">
                   {currency}
                 </h3>
 
