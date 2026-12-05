@@ -886,7 +886,7 @@ export default function Home() {
               ['GBP', 'British Pound'],
               ['USD', 'US Dollar'],
               ['EUR', 'Euro'],
-              ['NGN', 'Nigerian Naira'],
+         
             ].map(([currency, name]) => (
 
               <div
