@@ -1,862 +1,887 @@
-import React, { useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
-import { useNavigate, Link, useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 
-const isValidEmail = (value) =>
-  /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(String(value || '').trim());
-
-export default function Login() {
-  const [searchParams] = useSearchParams();
-  const paramMode = searchParams.get('mode');
-  const validModes = ['login', 'signup', 'verify-otp', 'complete-signup', 'forgot', 'reset-otp', 'force-reset'];
-  const initialMode = validModes.includes(paramMode) ? paramMode : 'login';
-
-  const [mode, setMode] = useState(initialMode);
-  const [allowPublicSignup, setAllowPublicSignup] = useState(true);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [otp, setOtp] = useState('');
-  const [show, setShow] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
-  const [popup, setPopup] = useState(null); // { title, message }
-
-  // Step 3: Password + Essential Records (filled ONLY after OTP is verified)
-  const [signupForm, setSignupForm] = useState({
-    password: '',
-    confirmPassword: '',
-    full_name: '',
-    phone: '',
-    address: '',
-    account_type: 'Standard',
-    currency: 'USD'
-  });
-
-  const navigate = useNavigate();
+export default function Home() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
 
   useEffect(() => {
-    const m = searchParams.get('mode');
-    if (validModes.includes(m)) setMode(m);
-  }, [searchParams]);
-
-  // Check if Admin has locked public account creation
-  useEffect(() => {
-    (async () => {
-      const { data } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', 'allow_public_signup')
-        .maybeSingle();
-      if (data && data.value === false) {
-        setAllowPublicSignup(false);
+    const handleClickOutside = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) {
+        setMenuOpen(false);
       }
-    })();
+    };
+
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setMenuOpen(false);
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, []);
 
-  const clearMessages = () => {
-    setError('');
-    setNotice('');
-  };
+  const closeMenu = () => setMenuOpen(false);
 
-  const checkEmailOrPopup = (value) => {
-    if (!isValidEmail(value)) {
-      setPopup({
-        title: 'Invalid Email Address',
-        message: 'The email address you entered is invalid. Please enter a real, valid email address to continue.'
-      });
-      return false;
-    }
-    return true;
-  };
+  const services = [
+    {
+      icon: '◈',
+      title: 'Personal Banking',
+      description:
+        'Manage your personal financial activities through a streamlined digital account experience.',
+      tag: 'BANKING',
+    },
+    {
+      icon: '⇄',
+      title: 'Foreign Exchange',
+      description:
+        'Explore international currency conversion and foreign exchange services across supported currencies.',
+      tag: 'GLOBAL FX',
+    },
+    {
+      icon: '₿',
+      title: 'Digital Assets',
+      description:
+        'Access supported cryptocurrency-related services, subject to verification and applicable transaction requirements.',
+      tag: 'CRYPTO',
+    },
+    {
+      icon: '◆',
+      title: 'Commodity Conversion',
+      description:
+        'Submit eligible commodities for assessment, valuation and conversion through the applicable transaction process.',
+      tag: 'ASSET SERVICES',
+    },
+    {
+      icon: '⇧',
+      title: 'International Payments',
+      description:
+        'Manage eligible international payment and transfer requests through the platform.',
+      tag: 'PAYMENTS',
+    },
+    {
+      icon: '▤',
+      title: 'Multi-Currency Accounts',
+      description:
+        'View and manage supported currency balances within a unified digital banking environment.',
+      tag: 'MULTI-CURRENCY',
+    },
+  ];
 
-  const routeAfterAuth = async (user) => {
-    const { data: admin } = await supabase
-      .from('admins')
-      .select('id')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (admin) {
-      navigate('/admin');
-      return;
-    }
-
-    if (user?.user_metadata?.must_change_password) {
-      setNewPassword('');
-      setConfirmPassword('');
-      setMode('force-reset');
-      setNotice('Security requirement: Please replace your temporary password before continuing.');
-      return;
-    }
-
-    navigate('/dashboard');
-  };
-
-  // --- SIGN IN ---
-  const handleLogin = async (e) => {
-    e.preventDefault();
-    clearMessages();
-    if (!checkEmailOrPopup(email)) return;
-
-    setLoading(true);
-    try {
-      const { data: authData, error: loginError } = await supabase.auth.signInWithPassword({
-        email: email.trim().toLowerCase(),
-        password
-      });
-
-      if (loginError) {
-        setError('Invalid email or password. Please try again.');
-        return;
-      }
-
-      await routeAfterAuth(authData.user);
-    } catch (err) {
-      setError(err.message || 'Could not sign in.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- STEP 1: ENTER EMAIL ONLY -> SEND 5-DIGIT OTP (NOTHING STORED IN AUTH/CUSTOMERS) ---
-  const handleSendSignupOtp = async (e) => {
-    e.preventDefault();
-    clearMessages();
-
-    if (!allowPublicSignup) {
-      setPopup({
-        title: 'Registration Locked',
-        message: 'New account creation is currently locked by the administrator.'
-      });
-      return;
-    }
-
-    if (!checkEmailOrPopup(email)) return;
-
-    setLoading(true);
-    try {
-      const { data, error: fnError } = await supabase.functions.invoke('auth-otp-signup', {
-        body: {
-          action: 'send_otp',
-          email: email.trim().toLowerCase()
-        }
-      });
-
-      if (fnError) {
-        // Parse edge function error body if available
-        let errMsg = fnError.message;
-        try {
-          const parsed = await fnError.context?.json();
-          if (parsed?.error === 'ALREADY_REGISTERED') {
-            setPopup({
-              title: 'Email Already Registered',
-              message: 'This email address is already registered. Please sign in or reset your password.'
-            });
-            return;
-          }
-          if (parsed?.error === 'INVALID_EMAIL') {
-            setPopup({
-              title: 'Invalid Email Address',
-              message: 'The email address you entered is invalid.'
-            });
-            return;
-          }
-          if (parsed?.message) errMsg = parsed.message;
-        } catch (_) {}
-        throw new Error(errMsg);
-      }
-
-      if (data?.error === 'ALREADY_REGISTERED') {
-        setPopup({
-          title: 'Email Already Registered',
-          message: 'This email address is already registered. Please sign in or reset your password.'
-        });
-        return;
-      }
-
-      if (!data?.success) {
-        throw new Error(data?.message || 'Could not send OTP.');
-      }
-
-      setOtp('');
-      setMode('verify-otp');
-      setNotice('A 5-digit OTP has been sent to your email. Enter it below to continue.');
-    } catch (err) {
-      setError(err.message || 'Could not send OTP.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- STEP 2: VERIFY 5-DIGIT OTP ---
-  const handleVerifySignupOtp = async (e) => {
-    e.preventDefault();
-    clearMessages();
-    if (!checkEmailOrPopup(email)) return;
-
-    setLoading(true);
-    try {
-      const { data, error: fnError } = await supabase.functions.invoke('auth-otp-signup', {
-        body: {
-          action: 'verify_otp',
-          email: email.trim().toLowerCase(),
-          otp: otp.trim()
-        }
-      });
-
-      if (fnError) {
-        let errMsg = 'Invalid or expired OTP code.';
-        try {
-          const parsed = await fnError.context?.json();
-          if (parsed?.message) errMsg = parsed.message;
-        } catch (_) {}
-        throw new Error(errMsg);
-      }
-
-      if (!data?.verified) {
-        throw new Error(data?.message || 'Invalid OTP code.');
-      }
-
-      setMode('complete-signup');
-      setNotice('Email verified! Now create your password and complete your account details.');
-    } catch (err) {
-      setError(err.message || 'Invalid or expired OTP code.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- STEP 3: SET PASSWORD & ESSENTIAL RECORDS -> CREATE REAL ACCOUNT ---
-  const handleCompleteSignup = async (e) => {
-    e.preventDefault();
-    clearMessages();
-
-    if (signupForm.password.length < 6) {
-      setError('Password must be at least 6 characters.');
-      return;
-    }
-    if (signupForm.password !== signupForm.confirmPassword) {
-      setError('Passwords do not match.');
-      return;
-    }
-    if (!signupForm.full_name.trim()) {
-      setError('Full name is required.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const cleanEmail = email.trim().toLowerCase();
-      const { data, error: fnError } = await supabase.functions.invoke('auth-otp-signup', {
-        body: {
-          action: 'complete_signup',
-          email: cleanEmail,
-          password: signupForm.password,
-          full_name: signupForm.full_name.trim(),
-          phone: signupForm.phone.trim(),
-          address: signupForm.address.trim(),
-          account_type: signupForm.account_type,
-          currency: signupForm.currency
-        }
-      });
-
-      if (fnError) {
-        let errMsg = 'Could not complete registration.';
-        try {
-          const parsed = await fnError.context?.json();
-          if (parsed?.error === 'OTP_REQUIRED') {
-            setMode('verify-otp');
-            setError('Your email verification expired. Please verify your OTP again.');
-            return;
-          }
-          if (parsed?.message) errMsg = parsed.message;
-        } catch (_) {}
-        throw new Error(errMsg);
-      }
-
-      if (!data?.success) {
-        throw new Error(data?.message || 'Could not create account.');
-      }
-
-      // Automatically sign the user into their brand-new account
-      const { error: signInError } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password: signupForm.password
-      });
-
-      if (signInError) {
-        setMode('login');
-        setNotice('Account created! Please sign in with your new password.');
-        return;
-      }
-
-      navigate('/dashboard');
-    } catch (err) {
-      setError(err.message || 'Could not complete account creation.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- FORCED FIRST-TIME PASSWORD RESET (ADMIN-CREATED ACCOUNTS) ---
-  const handleForceResetPassword = async (e) => {
-    e.preventDefault();
-    clearMessages();
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: newPassword,
-        data: { must_change_password: false }
-      });
-      if (updateError) throw updateError;
-      navigate('/dashboard');
-    } catch (err) {
-      setError(err.message || 'Could not update password.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // --- FORGOT / RESET PASSWORD ---
-  const handleForgotPassword = async (e) => {
-    e.preventDefault();
-    clearMessages();
-    if (!checkEmailOrPopup(email)) return;
-
-    setLoading(true);
-    try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email.trim().toLowerCase()
-      );
-      if (resetError) throw resetError;
-
-      setOtp('');
-      setNewPassword('');
-      setMode('reset-otp');
-      setNotice('A password reset code has been sent to your email.');
-    } catch (err) {
-      setError(err.message || 'Could not send reset code.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    clearMessages();
-    if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email: email.trim().toLowerCase(),
-        token: otp.trim(),
-        type: 'recovery'
-      });
-      if (verifyError) throw verifyError;
-
-      const { error: updateError } = await supabase.auth.updateUser({
-        password: newPassword,
-        data: { must_change_password: false }
-      });
-      if (updateError) throw updateError;
-
-      await supabase.auth.signOut();
-      setPassword('');
-      setMode('login');
-      setNotice('Password updated! Sign in with your new password.');
-    } catch (err) {
-      setError(err.message || 'Invalid code or could not update password.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const steps = [
+    {
+      number: '01',
+      title: 'Submit Your Transaction',
+      description:
+        'Initiate a supported transaction or submit eligible assets through the designated customer process.',
+    },
+    {
+      number: '02',
+      title: 'Verification & Assessment',
+      description:
+        'Relevant customer, ownership, asset and transaction information undergoes the required checks.',
+    },
+    {
+      number: '03',
+      title: 'Valuation & Conversion',
+      description:
+        'Approved assets are assessed and converted according to the agreed transaction terms.',
+    },
+    {
+      number: '04',
+      title: 'Account Credit & Payment',
+      description:
+        'Following applicable approvals, processed funds are reflected in the customer account and eligible transfer requests can be submitted.',
+    },
+  ];
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6">
-      <Link to="/" className="flex items-center gap-2 sm:gap-4 mb-8 min-w-0">
-        <img
-          src="/logo.png"
-          alt="FundFort Bank"
-          className="w-[72px] h-[72px] sm:w-[105px] sm:h-[105px] object-contain flex-shrink-0"
-        />
+    <div className="min-h-screen bg-white text-slate-800 overflow-x-clip pt-[100px] sm:pt-[125px]">
+      <style>{`
+        html {
+          scroll-behavior: smooth;
+          scroll-padding-top: 125px;
+        }
 
-        <div className="min-w-0">
-          <h1 className="text-[22px] sm:text-[36px] font-black text-[#002147] tracking-tight leading-none whitespace-nowrap">
-            FundFort Bank
-          </h1>
+        @keyframes fadeUp {
+          from {
+            opacity: 0;
+            transform: translateY(35px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
 
-          <div className="flex items-center gap-2 mt-3">
-            <span className="h-[3px] w-7 sm:w-12 bg-[#C49A45]"></span>
-            <span className="text-[8px] sm:text-[11px] font-extrabold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.22em] whitespace-nowrap">
-              Banking &amp; Wealth
-            </span>
-          </div>
-        </div>
-      </Link>
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
 
-      <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-sm border border-slate-200">
-        {error && (
-          <div className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
-            ⚠️ {error}
-          </div>
-        )}
-        {notice && (
-          <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-700">
-            {notice}
-          </div>
-        )}
+        @keyframes float {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-14px); }
+        }
 
-        {/* --- SIGN IN VIEW --- */}
-        {mode === 'login' && (
-          <>
-            <h2 className="text-2xl font-semibold mb-2">Welcome back</h2>
-            <p className="text-slate-500 text-sm mb-6">Please enter your details to sign in.</p>
+        @keyframes slideDown {
+          from {
+            opacity: 0;
+            transform: translateY(-12px);
+          }
+          to {
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
 
-            <form onSubmit={handleLogin} noValidate className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  placeholder="name@email.com"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div>
-                <div className="flex items-center justify-between mb-1.5 px-1">
-                  <label className="text-xs font-semibold text-slate-700">Password</label>
-                  <button
-                    type="button"
-                    onClick={() => { clearMessages(); setMode('forgot'); }}
-                    className="text-xs font-semibold text-[#002147] hover:underline"
-                  >
-                    Reset password?
-                  </button>
-                </div>
-                <div className="relative">
-                  <input
-                    type={show ? 'text' : 'password'}
-                    required
-                    value={password}
-                    placeholder="Enter your password"
-                    className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShow(!show)}
-                    className="absolute right-4 top-4 text-xs font-bold text-slate-400"
-                  >
-                    {show ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </div>
-              <button
-                disabled={loading}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Signing in...' : 'Sign In'}
-              </button>
-            </form>
+        .fade-up {
+          animation: fadeUp .9s ease-out both;
+        }
 
-            <p className="mt-6 text-center text-xs text-slate-500">
-              Don&apos;t have an account?{' '}
-              <button
-                type="button"
-                onClick={() => { clearMessages(); setMode('signup'); }}
-                className="font-bold text-[#002147] hover:underline"
-              >
-                Create Account
-              </button>
-            </p>
-          </>
-        )}
+        .fade-in {
+          animation: fadeIn 1.2s ease-out both;
+        }
 
-        {/* --- STEP 1: ENTER EMAIL ONLY -> SEND 5-DIGIT OTP --- */}
-        {mode === 'signup' && (
-          <>
-            <span className="inline-block mb-2 text-[10px] font-bold uppercase tracking-widest text-blue-700">
-              Step 1 of 3 • Email Verification
-            </span>
-            <h2 className="text-2xl font-semibold mb-2">Create Account</h2>
-            {!allowPublicSignup ? (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800 mb-4">
-                🔒 Public account creation is currently locked by the administrator.
-              </div>
-            ) : (
-              <p className="text-slate-500 text-sm mb-6">
-                Enter your email address. We&apos;ll send a 5-digit OTP to verify your email before creating your account.
-              </p>
-            )}
+        .float-animation {
+          animation: float 5s ease-in-out infinite;
+        }
 
-            <form onSubmit={handleSendSignupOtp} noValidate className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  disabled={!allowPublicSignup}
-                  value={email}
-                  placeholder="name@email.com"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none disabled:bg-slate-100"
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <button
-                disabled={loading || !allowPublicSignup}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Sending 5-Digit OTP...' : 'Continue'}
-              </button>
-            </form>
+        .dropdown-animation {
+          animation: slideDown .25s ease-out both;
+        }
 
-            <p className="mt-6 text-center text-xs text-slate-500">
-              Already have an account?{' '}
-              <button
-                type="button"
-                onClick={() => { clearMessages(); setMode('login'); }}
-                className="font-bold text-[#002147] hover:underline"
-              >
-                Sign In
-              </button>
-            </p>
-          </>
-        )}
+        .gold-line {
+          background: linear-gradient(
+            90deg,
+            #C49A45,
+            #E9CE91,
+            #C49A45
+          );
+        }
 
-        {/* --- STEP 2: VERIFY 5-DIGIT OTP --- */}
-        {mode === 'verify-otp' && (
-          <>
-            <span className="inline-block mb-2 text-[10px] font-bold uppercase tracking-widest text-blue-700">
-              Step 2 of 3 • Enter 5-Digit OTP
-            </span>
-            <h2 className="text-2xl font-semibold mb-2">Verify Your Email</h2>
-            <p className="text-slate-500 text-sm mb-6">
-              Enter the 5-digit code sent to <strong>{email}</strong>.
-            </p>
+        .service-card {
+          transition: all .35s ease;
+        }
 
-            <form onSubmit={handleVerifySignupOtp} noValidate className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">5-Digit OTP Code</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  maxLength={5}
-                  value={otp}
-                  placeholder="12345"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-center font-mono text-2xl tracking-[0.5em] focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                />
-              </div>
-              <button
-                disabled={loading || otp.length < 5}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Verifying...' : 'Verify OTP & Continue'}
-              </button>
-            </form>
+        .service-card:hover {
+          transform: translateY(-9px);
+          border-color: #C49A45;
+          box-shadow: 0 20px 45px rgba(0,33,71,.09);
+        }
 
-            <div className="mt-6 flex items-center justify-between text-xs text-slate-500">
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleSendSignupOtp}
-                className="font-bold text-[#002147] hover:underline"
-              >
-                Resend 5-Digit OTP
-              </button>
-              <button
-                type="button"
-                onClick={() => { clearMessages(); setMode('signup'); }}
-                className="font-semibold hover:underline"
-              >
-                Change Email
-              </button>
-            </div>
-          </>
-        )}
+        .primary-button {
+          transition: all .3s ease;
+        }
 
-        {/* --- STEP 3: SET PASSWORD & ESSENTIAL RECORDS (ONLY AFTER OTP VERIFIED) --- */}
-        {mode === 'complete-signup' && (
-          <>
-            <span className="inline-block mb-2 text-[10px] font-bold uppercase tracking-widest text-emerald-700">
-              Step 3 of 3 • Complete Account
-            </span>
-            <h2 className="text-2xl font-semibold mb-2">Set Password &amp; Details</h2>
-            <p className="text-slate-500 text-sm mb-5">
-              Verified email: <strong>{email}</strong>
-            </p>
+        .primary-button:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 12px 28px rgba(0,33,71,.2);
+        }
 
-            <form onSubmit={handleCompleteSignup} className="space-y-3.5">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Full Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={signupForm.full_name}
-                  placeholder="Jane Doe"
-                  className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#002147]"
-                  onChange={(e) => setSignupForm({ ...signupForm, full_name: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Create Password *</label>
-                <input
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={signupForm.password}
-                  placeholder="Minimum 6 characters"
-                  className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#002147]"
-                  onChange={(e) => setSignupForm({ ...signupForm, password: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Confirm Password *</label>
-                <input
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={signupForm.confirmPassword}
-                  placeholder="Re-enter password"
-                  className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#002147]"
-                  onChange={(e) => setSignupForm({ ...signupForm, confirmPassword: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Phone Number *</label>
-                <input
-                  type="tel"
-                  required
-                  value={signupForm.phone}
-                  placeholder="+234 800 000 0000"
-                  className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#002147]"
-                  onChange={(e) => setSignupForm({ ...signupForm, phone: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Residential Address *</label>
-                <input
-                  type="text"
-                  required
-                  value={signupForm.address}
-                  placeholder="Street, City, Country"
-                  className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none focus:ring-2 focus:ring-[#002147]"
-                  onChange={(e) => setSignupForm({ ...signupForm, address: e.target.value })}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Account Type</label>
-                  <select
-                    value={signupForm.account_type}
-                    onChange={(e) => setSignupForm({ ...signupForm, account_type: e.target.value })}
-                    className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none"
-                  >
-                    {['Standard', 'Silver', 'Gold', 'Platinum'].map(x => <option key={x}>{x}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1 ml-1">Currency</label>
-                  <select
-                    value={signupForm.currency}
-                    onChange={(e) => setSignupForm({ ...signupForm, currency: e.target.value })}
-                    className="w-full border border-slate-200 p-3 rounded-xl text-sm outline-none"
-                  >
-                    {['USD', 'NGN', 'GBP', 'EUR', 'CAD', 'AUD'].map(x => <option key={x}>{x}</option>)}
-                  </select>
-                </div>
-              </div>
-              <button
-                disabled={loading}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50 mt-2"
-              >
-                {loading ? 'Creating Account...' : 'Create Account & Open Dashboard'}
-              </button>
-            </form>
-          </>
-        )}
+        .menu-link {
+          transition: all .2s ease;
+        }
 
-        {/* --- FORCED FIRST-TIME PASSWORD RESET VIEW --- */}
-        {mode === 'force-reset' && (
-          <>
-            <span className="inline-block mb-3 rounded-full bg-amber-100 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-800">
-              First-Time Login Security
-            </span>
-            <h2 className="text-2xl font-semibold mb-2">Reset Your Password</h2>
-            <p className="text-slate-500 text-sm mb-6">
-              You signed in with a temporary password. Create your own secure password to continue.
-            </p>
+        .menu-link:hover {
+          background: #F5F7FA;
+          color: #C49A45;
+          padding-left: 18px;
+        }
 
-            <form onSubmit={handleForceResetPassword} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">New Password</label>
-                <input
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  placeholder="Minimum 6 characters"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">Confirm New Password</label>
-                <input
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={confirmPassword}
-                  placeholder="Re-enter new password"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
-              </div>
-              <button
-                disabled={loading}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Saving Password...' : 'Save Password & Continue'}
-              </button>
-            </form>
-          </>
-        )}
+        .step-card {
+          transition: all .3s ease;
+        }
 
-        {/* --- FORGOT / RESET PASSWORD VIEW --- */}
-        {mode === 'forgot' && (
-          <>
-            <h2 className="text-2xl font-semibold mb-2">Reset Password</h2>
-            <p className="text-slate-500 text-sm mb-6">
-              Enter your registered email address and we&apos;ll send a reset code.
-            </p>
+        .step-card:hover {
+          transform: translateY(-6px);
+          border-color: #C49A45;
+        }
 
-            <form onSubmit={handleForgotPassword} noValidate className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">Email Address</label>
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  placeholder="name@email.com"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <button
-                disabled={loading}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Sending code...' : 'Send Reset Code'}
-              </button>
-            </form>
+        .image-overlay {
+          background: linear-gradient(
+            to top,
+            rgba(0,20,45,.9),
+            rgba(0,20,45,.05)
+          );
+        }
 
-            <p className="mt-6 text-center text-xs text-slate-500">
-              Remembered your password?{' '}
-              <button
-                type="button"
-                onClick={() => { clearMessages(); setMode('login'); }}
-                className="font-bold text-[#002147] hover:underline"
-              >
-                Back to Sign In
-              </button>
-            </p>
-          </>
-        )}
+        @media (prefers-reduced-motion: reduce) {
+          *, *::before, *::after {
+            animation-duration: .01ms !important;
+            transition-duration: .01ms !important;
+            scroll-behavior: auto !important;
+          }
+        }
+      `}</style>
 
-        {/* --- RESET PASSWORD WITH OTP VIEW --- */}
-        {mode === 'reset-otp' && (
-          <>
-            <h2 className="text-2xl font-semibold mb-2">Set New Password</h2>
-            <p className="text-slate-500 text-sm mb-6">
-              Enter the code sent to <strong>{email}</strong> and choose your new password.
-            </p>
-
-            <form onSubmit={handleResetPassword} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">Reset Code</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  required
-                  maxLength={10}
-                  value={otp}
-                  placeholder="Enter reset code"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-center font-mono text-lg tracking-[0.3em] focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1.5 ml-1">New Password</label>
-                <input
-                  type={show ? 'text' : 'password'}
-                  required
-                  minLength={6}
-                  value={newPassword}
-                  placeholder="Minimum 6 characters"
-                  className="w-full border border-slate-200 p-3.5 rounded-xl text-sm focus:ring-2 focus:ring-[#002147] outline-none"
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </div>
-              <button
-                disabled={loading}
-                className="w-full bg-[#002147] text-white py-4 rounded-xl font-bold text-sm hover:bg-slate-800 transition-all disabled:opacity-50"
-              >
-                {loading ? 'Updating password...' : 'Reset Password'}
-              </button>
-            </form>
-
-            <p className="mt-6 text-center text-xs text-slate-500">
-              <button
-                type="button"
-                onClick={() => { clearMessages(); setMode('login'); }}
-                className="font-bold text-[#002147] hover:underline"
-              >
-                Back to Sign In
-              </button>
-            </p>
-          </>
-        )}
-      </div>
-
-      <p className="mt-8 text-xs text-slate-400">Protected by industry-standard 256-bit encryption.</p>
-
-      {/* --- POPUP MODAL (INVALID EMAIL / ALREADY REGISTERED / REGISTRATION LOCKED) --- */}
-      {popup && (
-        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-900/60 p-6 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-3xl bg-white p-7 text-center shadow-2xl">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-rose-50 text-2xl font-bold text-rose-600">
-              !
-            </div>
-            <h3 className="text-lg font-bold text-slate-900">{popup.title}</h3>
-            <p className="mt-2 text-sm text-slate-500">{popup.message}</p>
-            <button
-              onClick={() => setPopup(null)}
-              className="mt-6 w-full rounded-xl bg-[#002147] py-3.5 text-sm font-bold text-white hover:bg-slate-800"
+      {/* ==========================================
+          HEADER AND NAVIGATION (ALWAYS ON TOP)
+      ========================================== */}
+      <nav
+        ref={menuRef}
+        className="fixed top-0 left-0 right-0 w-full z-[1000] bg-white/95 backdrop-blur-xl border-b border-slate-200 shadow-sm"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6">
+          <div className="min-h-[100px] sm:min-h-[125px] flex items-center justify-between gap-3">
+            {/* BRAND */}
+            <Link
+              to="/"
+              onClick={closeMenu}
+              className="flex items-center gap-2 sm:gap-4 min-w-0"
             >
-              OK
-            </button>
+              <img
+                src="/logo.png"
+                alt="FundFort Bank"
+                className="w-[72px] h-[72px] sm:w-[105px] sm:h-[105px] object-contain flex-shrink-0"
+              />
+
+              <div className="min-w-0">
+                <h1 className="text-[22px] sm:text-[36px] font-black text-[#002147] tracking-tight leading-none whitespace-nowrap">
+                  FundFort Bank
+                </h1>
+
+                <div className="flex items-center gap-2 mt-3">
+                  <span className="h-[3px] w-7 sm:w-12 bg-[#C49A45]"></span>
+                  <span className="text-[8px] sm:text-[11px] font-extrabold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.22em] whitespace-nowrap">
+                    Banking &amp; Wealth
+                  </span>
+                </div>
+              </div>
+            </Link>
+
+            {/* DROPDOWN TRIGGER */}
+            <div className="flex-shrink-0">
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                aria-label="Toggle navigation"
+                aria-expanded={menuOpen}
+                aria-controls="fundfort-dropdown"
+                className="flex items-center gap-3 bg-[#002147] text-white px-4 sm:px-6 py-3.5 hover:bg-[#07345F] transition-all cursor-pointer"
+              >
+                <span className="hidden sm:block text-[11px] font-bold uppercase tracking-widest">
+                  {menuOpen ? 'Close' : 'Menu'}
+                </span>
+
+                <div className="flex flex-col gap-[5px]">
+                  <span
+                    className={`w-6 h-[2px] bg-white transition-all ${
+                      menuOpen ? 'rotate-45 translate-y-[7px]' : ''
+                    }`}
+                  ></span>
+                  <span
+                    className={`w-6 h-[2px] bg-white transition-all ${
+                      menuOpen ? 'opacity-0' : ''
+                    }`}
+                  ></span>
+                  <span
+                    className={`w-6 h-[2px] bg-white transition-all ${
+                      menuOpen ? '-rotate-45 -translate-y-[7px]' : ''
+                    }`}
+                  ></span>
+                </div>
+              </button>
+            </div>
           </div>
         </div>
-      )}
+
+        {/* FULL-SCREEN WIDTH DROPDOWN MODAL */}
+        {menuOpen && (
+          <div
+            id="fundfort-dropdown"
+            className="fixed left-0 right-0 top-[100px] sm:top-[125px] w-full bg-white border-b border-slate-200 shadow-2xl dropdown-animation overflow-y-auto max-h-[calc(100vh-100px)] sm:max-h-[calc(100vh-125px)] z-[999]"
+          >
+            {/* MODAL TOP BANNER WITH X CLOSE BUTTON */}
+            <div className="bg-[#002147] text-white">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-[10px] text-[#E7C778] font-bold tracking-[.3em] uppercase mb-2">
+                    FUNDFORT BANK
+                  </p>
+                  <h3 className="text-xl sm:text-2xl font-bold">
+                    Explore Our Services
+                  </h3>
+                  <p className="text-xs text-slate-300 mt-1">
+                    Your financial world, connected.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={closeMenu}
+                  aria-label="Close navigation menu"
+                  className="w-10 h-10 flex items-center justify-center border border-white/20 text-white hover:bg-white/10 hover:text-[#E7C778] transition text-2xl leading-none cursor-pointer"
+                >
+                  &times;
+                </button>
+              </div>
+            </div>
+
+            {/* MODAL BODY */}
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 grid md:grid-cols-3 gap-8">
+              <div className="md:col-span-2">
+                <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest px-3 py-2">
+                  Discover
+                </p>
+
+                <div className="grid sm:grid-cols-2 gap-1">
+                  {[
+                    ['Home', '#home'],
+                    ['About FundFort', '#about'],
+                    ['Banking Services', '#services'],
+                    ['How It Works', '#process'],
+                    ['Security & Compliance', '#security'],
+                    ['Contact Us', '#contact'],
+                  ].map(([label, href]) => (
+                    <a
+                      key={label}
+                      href={href}
+                      onClick={closeMenu}
+                      className="menu-link block px-3 py-3 text-sm font-semibold text-slate-700 rounded"
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              </div>
+
+              <div className="border-t md:border-t-0 md:border-l border-slate-200 pt-5 md:pt-0 md:pl-8 flex flex-col justify-between">
+                <div>
+                  <p className="text-[9px] text-slate-400 font-bold uppercase tracking-widest px-3 py-2">
+                    Customer Access
+                  </p>
+
+                  <Link
+                    to="/login"
+                    onClick={closeMenu}
+                    className="menu-link block px-3 py-3 text-sm font-bold text-[#002147]"
+                  >
+                    Sign In →
+                  </Link>
+                </div>
+
+                <Link
+                  to="/login?mode=signup"
+                  onClick={closeMenu}
+                  className="block bg-[#002147] text-white text-center py-4 mt-4 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition"
+                >
+                  Open an Account
+                </Link>
+              </div>
+            </div>
+
+            <div className="gold-line h-[3px] w-full"></div>
+          </div>
+        )}
+      </nav>
+
+      {/* ==========================================
+          HERO SECTION
+      ========================================== */}
+      <section id="home" className="relative bg-[#F7F9FC] overflow-hidden">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-blue-100/50 rounded-full blur-3xl"></div>
+        <div className="absolute bottom-0 left-0 w-80 h-80 bg-amber-100/30 rounded-full blur-3xl"></div>
+
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 py-16 md:py-28 grid md:grid-cols-2 gap-14 items-center">
+          <div className="fade-up">
+            <div className="inline-flex items-center gap-2 bg-white border border-slate-200 px-4 py-3 mb-7 shadow-sm">
+              <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-[.2em] text-[#002147]">
+                International Financial Services
+              </span>
+            </div>
+
+            <h2 className="text-4xl sm:text-5xl lg:text-[64px] font-black text-[#002147] leading-[1.1] mb-7">
+              Global Finance.
+              <span className="block text-[#C49A45] mt-3">
+                Seamless Transactions.
+              </span>
+            </h2>
+
+            <p className="text-slate-500 text-base sm:text-lg leading-8 mb-9 max-w-xl">
+              Discover an integrated financial services experience bringing together banking, foreign exchange, digital assets, commodity conversion and international payment solutions.
+            </p>
+
+            <div className="flex flex-col sm:flex-row gap-4">
+              <Link
+                to="/login"
+                className="primary-button bg-[#002147] text-white px-9 py-5 font-bold text-xs uppercase tracking-widest text-center"
+              >
+                Access Your Account →
+              </Link>
+
+              <a
+                href="#services"
+                className="border border-[#002147] text-[#002147] px-9 py-5 font-bold text-xs uppercase tracking-widest text-center hover:bg-white transition"
+              >
+                Explore Services
+              </a>
+            </div>
+
+            <div className="flex flex-wrap gap-5 mt-10 text-[9px] sm:text-[10px] font-bold uppercase tracking-widest text-slate-400">
+              <span>International Services</span>
+              <span className="text-[#C49A45]">◆</span>
+              <span>Digital Finance</span>
+              <span className="text-[#C49A45]">◆</span>
+              <span>Customer Focused</span>
+            </div>
+          </div>
+
+          {/* HERO IMAGE */}
+          <div className="relative fade-in">
+            <div className="relative h-[330px] sm:h-[470px] border-[8px] border-white shadow-2xl overflow-hidden">
+              <img
+                src="https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?q=80&w=1400&auto=format&fit=crop"
+                alt="Modern international financial district"
+                className="w-full h-full object-cover"
+              />
+
+              <div className="absolute inset-0 image-overlay"></div>
+
+              <div className="absolute bottom-8 left-7 sm:left-10 text-white">
+                <p className="text-[10px] text-[#E7C778] font-bold uppercase tracking-[.3em] mb-3">
+                  Banking Beyond Borders
+                </p>
+
+                <h3 className="text-2xl sm:text-4xl font-black">
+                  Finance Without Limits.
+                </h3>
+              </div>
+            </div>
+
+            <div className="absolute -bottom-8 -left-3 sm:-left-8 bg-white shadow-xl p-5 sm:p-6 border border-slate-100 float-animation">
+              <div className="flex items-center gap-4">
+                <img
+                  src="/logo.png"
+                  alt="FundFort"
+                  className="w-14 h-14 object-contain"
+                />
+
+                <div>
+                  <p className="text-[#002147] font-black text-sm">
+                    FundFort Bank
+                  </p>
+                  <p className="text-slate-400 text-[9px] uppercase tracking-widest mt-1">
+                    Banking &amp; Wealth
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          INTRODUCTION
+      ========================================== */}
+      <section id="about" className="py-20 sm:py-24 px-4 sm:px-6">
+        <div className="max-w-5xl mx-auto text-center fade-up">
+          <span className="text-[#C49A45] text-xs font-bold uppercase tracking-[.3em]">
+            About FundFort
+          </span>
+
+          <h2 className="text-3xl sm:text-5xl font-black text-[#002147] mt-5 mb-7">
+            A Connected Approach to Global Finance.
+          </h2>
+
+          <p className="text-slate-500 text-base sm:text-lg leading-8 max-w-4xl mx-auto">
+            FundFort brings together a range of financial services within one digital environment. From currency exchange and eligible asset conversion to account management and international payment requests, our platform is designed to provide a coordinated customer experience.
+          </p>
+
+          <div className="gold-line w-24 h-[3px] mx-auto mt-9"></div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          SERVICES
+      ========================================== */}
+      <section
+        id="services"
+        className="bg-[#F5F7FA] border-y border-slate-200 py-20 sm:py-24 px-4 sm:px-6"
+      >
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-14">
+            <span className="text-[#C49A45] text-xs font-bold uppercase tracking-[.3em]">
+              Our Services
+            </span>
+
+            <h2 className="text-3xl sm:text-5xl font-black text-[#002147] mt-5">
+              Financial Services, Connected.
+            </h2>
+
+            <p className="text-slate-500 max-w-2xl mx-auto mt-5 leading-8">
+              Explore the financial services available through the FundFort platform.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-7">
+            {services.map((service) => (
+              <div
+                key={service.title}
+                className="service-card bg-white p-8 border border-slate-200"
+              >
+                <div className="flex justify-between items-start mb-7">
+                  <div className="w-14 h-14 bg-[#002147] text-[#E7C778] flex items-center justify-center text-3xl">
+                    {service.icon}
+                  </div>
+
+                  <span className="text-[9px] font-bold tracking-widest text-slate-400">
+                    {service.tag}
+                  </span>
+                </div>
+
+                <h3 className="font-black text-[#002147] text-xl mb-4">
+                  {service.title}
+                </h3>
+
+                <p className="text-slate-500 text-sm leading-7">
+                  {service.description}
+                </p>
+
+                <div className="gold-line h-[2px] w-10 mt-7"></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          COMMODITY CONVERSION
+      ========================================== */}
+      <section className="py-20 sm:py-24 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto grid md:grid-cols-2 gap-14 items-center">
+          <div className="relative h-[330px] sm:h-[440px] overflow-hidden shadow-xl">
+            <img
+              src="https://images.unsplash.com/photo-1610375461246-83df859d849d?q=80&w=1200&auto=format&fit=crop"
+              alt="Gold commodity"
+              className="w-full h-full object-cover"
+            />
+
+            <div className="absolute inset-0 bg-gradient-to-t from-[#002147]/70 to-transparent"></div>
+
+            <div className="absolute bottom-7 left-7 text-white">
+              <p className="text-[#E7C778] text-xs uppercase tracking-widest font-bold">
+                Asset Services
+              </p>
+
+              <h3 className="text-3xl font-black mt-2">
+                Value Beyond Currency.
+              </h3>
+            </div>
+          </div>
+
+          <div>
+            <span className="text-[#C49A45] text-xs font-bold uppercase tracking-[.3em]">
+              Commodity &amp; Asset Conversion
+            </span>
+
+            <h2 className="text-3xl sm:text-5xl font-black text-[#002147] mt-5 mb-7 leading-tight">
+              From Eligible Assets to Financial Value.
+            </h2>
+
+            <p className="text-slate-500 leading-8 mb-7">
+              FundFort&apos;s commodity conversion service is designed around a structured process for receiving, assessing and valuing eligible assets before an approved conversion is processed.
+            </p>
+
+            <div className="space-y-5">
+              {[
+                'Customer and ownership verification',
+                'Asset inspection and valuation',
+                'Transaction assessment and approval',
+                'Conversion and account processing',
+              ].map((item, index) => (
+                <div key={item} className="flex items-center gap-4">
+                  <div className="w-8 h-8 flex-shrink-0 bg-[#002147] text-[#E7C778] flex items-center justify-center text-xs font-bold">
+                    0{index + 1}
+                  </div>
+
+                  <p className="text-sm font-semibold text-[#002147]">
+                    {item}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          HOW IT WORKS
+      ========================================== */}
+      <section
+        id="process"
+        className="bg-[#002147] text-white py-20 sm:py-24 px-4 sm:px-6"
+      >
+        <div className="max-w-7xl mx-auto">
+          <div className="text-center mb-16">
+            <span className="text-[#E7C778] text-xs font-bold uppercase tracking-[.3em]">
+              Our Transaction Process
+            </span>
+
+            <h2 className="text-3xl sm:text-5xl font-black mt-5">
+              How It Works
+            </h2>
+
+            <p className="text-slate-300 max-w-2xl mx-auto mt-5 leading-8">
+              A structured transaction journey designed to support verification, transparency and appropriate approval procedures.
+            </p>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {steps.map((step) => (
+              <div
+                key={step.number}
+                className="step-card bg-white/5 border border-white/15 p-7"
+              >
+                <span className="text-4xl font-black text-[#C49A45]">
+                  {step.number}
+                </span>
+
+                <h3 className="font-bold text-lg mt-7 mb-4">
+                  {step.title}
+                </h3>
+
+                <p className="text-slate-300 text-sm leading-7">
+                  {step.description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          SECURITY AND COMPLIANCE
+      ========================================== */}
+      <section id="security" className="py-20 sm:py-24 px-4 sm:px-6 bg-white">
+        <div className="max-w-7xl mx-auto grid md:grid-cols-2 gap-14 items-center">
+          <div>
+            <span className="text-[#C49A45] text-xs font-bold uppercase tracking-[.3em]">
+              Security &amp; Compliance
+            </span>
+
+            <h2 className="text-3xl sm:text-5xl font-black text-[#002147] mt-5 mb-7 leading-tight">
+              Trust Is Built Through Responsible Financial Operations.
+            </h2>
+
+            <p className="text-slate-500 leading-8 mb-9">
+              Financial transactions require careful attention to customer identity, ownership, transaction history and applicable compliance obligations. FundFort&apos;s service processes are designed around appropriate verification and review.
+            </p>
+
+            <Link
+              to="/login"
+              className="inline-block bg-[#002147] text-white px-8 py-5 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition"
+            >
+              Access Your Account →
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-2 gap-5">
+            {[
+              ['◇', 'Identity Verification', 'Customer identification and account verification.'],
+              ['⌑', 'Transaction Review', 'Review of transactions before applicable approvals.'],
+              ['▤', 'Fraud Prevention', 'Procedures designed to identify suspicious activity.'],
+              ['◎', 'Account Protection', 'Responsible handling of customer account information.'],
+            ].map(([icon, title, description]) => (
+              <div
+                key={title}
+                className="bg-[#F5F7FA] border border-slate-200 p-6"
+              >
+                <div className="text-3xl text-[#C49A45] mb-5">{icon}</div>
+
+                <h3 className="font-bold text-[#002147] text-sm mb-3">
+                  {title}
+                </h3>
+
+                <p className="text-slate-500 text-xs leading-6">
+                  {description}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          GLOBAL FINANCIAL EXPERIENCE
+      ========================================== */}
+      <section className="relative overflow-hidden bg-[#F5F7FA] py-20 sm:py-24 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto text-center">
+          <span className="text-[#C49A45] text-xs font-bold uppercase tracking-[.3em]">
+            International Financial Experience
+          </span>
+
+          <h2 className="text-3xl sm:text-5xl font-black text-[#002147] mt-5 mb-7">
+            Connecting Financial Services Across Borders.
+          </h2>
+
+          <p className="text-slate-500 leading-8 max-w-3xl mx-auto">
+            Access supported currency services, account management and eligible international payment options through one connected platform.
+          </p>
+        </div>
+      </section>
+
+      {/* ==========================================
+          ACCOUNT ACCESS
+      ========================================== */}
+      <section className="py-20 sm:py-24 px-4 sm:px-6">
+        <div className="max-w-6xl mx-auto bg-[#002147] text-white p-10 sm:p-16 text-center relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-full h-1 gold-line"></div>
+          <div className="absolute -right-20 -top-20 w-72 h-72 rounded-full border border-white/10"></div>
+
+          <div className="relative">
+            <img
+              src="/logo.png"
+              alt="FundFort Bank"
+              className="w-24 h-24 object-contain mx-auto mb-7"
+            />
+
+            <span className="text-[#E7C778] text-xs font-bold uppercase tracking-[.3em]">
+              FundFort Customer Access
+            </span>
+
+            <h2 className="text-3xl sm:text-5xl font-black mt-5 mb-7">
+              Your Financial Journey Starts Here.
+            </h2>
+
+            <p className="text-slate-300 max-w-2xl mx-auto leading-8 mb-10">
+              Access your FundFort account to manage your financial information, review account activity and explore available services.
+            </p>
+
+            <div className="flex flex-col sm:flex-row justify-center gap-4">
+              <Link
+                to="/login?mode=signup"
+                className="primary-button bg-white text-[#002147] px-10 py-5 font-bold text-xs uppercase tracking-widest"
+              >
+                Open an Account
+              </Link>
+
+              <Link
+                to="/login"
+                className="border border-white/50 text-white px-10 py-5 font-bold text-xs uppercase tracking-widest hover:bg-white/10 transition"
+              >
+                Existing Customer Login
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          CONTACT
+      ========================================== */}
+      <section
+        id="contact"
+        className="bg-[#F5F7FA] border-t border-slate-200 py-20 px-4 sm:px-6"
+      >
+        <div className="max-w-7xl mx-auto grid md:grid-cols-2 gap-12">
+          <div>
+            <div className="flex items-center gap-4 mb-6">
+              <img
+                src="/logo.png"
+                alt="FundFort"
+                className="w-16 h-16 object-contain"
+              />
+
+              <div>
+                <h2 className="text-2xl font-black text-[#002147]">
+                  FundFort Bank
+                </h2>
+
+                <p className="text-[9px] text-slate-400 uppercase tracking-widest font-bold mt-1">
+                  Banking &amp; Wealth
+                </p>
+              </div>
+            </div>
+
+            <p className="text-slate-500 leading-8 max-w-md">
+              An integrated financial services platform focused on banking, foreign exchange, digital assets, commodity conversion and international payments.
+            </p>
+          </div>
+
+          <div className="md:text-right">
+            <h3 className="text-xl font-black text-[#002147] mb-6">
+              Customer Support
+            </h3>
+
+            <p className="text-slate-500 text-sm mb-4">
+              For enquiries and assistance, contact our support team.
+            </p>
+
+            <a
+              href="mailto:support@fundfort.online"
+              className="text-[#002147] font-bold hover:text-[#C49A45] transition"
+            >
+              support@fundfort.online
+            </a>
+
+            <div className="mt-7">
+              <Link
+                to="/login"
+                className="text-xs font-bold uppercase tracking-widest text-[#002147] hover:text-[#C49A45]"
+              >
+                Customer Login →
+              </Link>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ==========================================
+          FOOTER
+      ========================================== */}
+      <footer className="bg-[#00172F] text-white py-12 px-4 sm:px-6">
+        <div className="max-w-7xl mx-auto">
+          <div className="flex flex-col md:flex-row justify-between items-center gap-8">
+            <div className="flex items-center gap-4">
+              <img
+                src="/logo.png"
+                alt="FundFort Bank"
+                className="w-14 h-14 object-contain"
+              />
+
+              <div>
+                <h3 className="font-black text-xl">FundFort Bank</h3>
+                <p className="text-[9px] uppercase tracking-widest text-slate-400 mt-1">
+                  Banking &amp; Wealth
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-center gap-6 text-[10px] font-bold uppercase tracking-widest text-slate-400">
+              <a href="#home" className="hover:text-[#E7C778]">
+                Home
+              </a>
+              <a href="#about" className="hover:text-[#E7C778]">
+                About
+              </a>
+              <a href="#services" className="hover:text-[#E7C778]">
+                Services
+              </a>
+              <a href="#security" className="hover:text-[#E7C778]">
+                Security
+              </a>
+              <a href="#contact" className="hover:text-[#E7C778]">
+                Contact
+              </a>
+            </div>
+          </div>
+
+          <div className="border-t border-white/10 mt-10 pt-8 text-center">
+            <p className="text-[10px] text-slate-500">
+              © {new Date().getFullYear()} FundFort Bank. All rights reserved.
+            </p>
+
+            <p className="text-[10px] text-slate-500 mt-3 leading-6 max-w-3xl mx-auto">
+              All financial and asset-related transactions are subject to applicable eligibility requirements, verification, valuation, compliance reviews and approval procedures. Services and supported transaction types may vary.
+            </p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }
