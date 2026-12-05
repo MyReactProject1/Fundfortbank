@@ -389,9 +389,25 @@ export default function Login() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6">
-      <Link to="/" className="flex items-center gap-2 mb-8">
-        <div className="bg-[#002147] text-white p-1.5 rounded-lg font-bold text-xl">FF</div>
-        <span className="text-2xl font-bold text-[#002147] tracking-tight">FundFort Bank</span>
+      <Link to="/" className="flex items-center gap-2 sm:gap-4 mb-8 min-w-0">
+        <img
+          src="/logo.png"
+          alt="FundFort Bank"
+          className="w-[72px] h-[72px] sm:w-[105px] sm:h-[105px] object-contain flex-shrink-0"
+        />
+
+        <div className="min-w-0">
+          <h1 className="text-[22px] sm:text-[36px] font-black text-[#002147] tracking-tight leading-none whitespace-nowrap">
+            FundFort Bank
+          </h1>
+
+          <div className="flex items-center gap-2 mt-3">
+            <span className="h-[3px] w-7 sm:w-12 bg-[#C49A45]"></span>
+            <span className="text-[8px] sm:text-[11px] font-extrabold text-slate-500 uppercase tracking-[0.16em] sm:tracking-[0.22em] whitespace-nowrap">
+              Banking &amp; Wealth
+            </span>
+          </div>
+        </div>
       </Link>
 
       <div className="w-full max-w-md bg-white p-8 rounded-3xl shadow-sm border border-slate-200">
