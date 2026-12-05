@@ -885,7 +885,25 @@ export default function Home() {
             {[
               ['GBP', 'British Pound'],
               ['USD', 'US Dollar'],
-              ['EUR', 'Euro'],
+              ['EUR', 'Euro'],['GBP', 'British Pound'],
+  ['EUR', 'Euro'],
+  ['CHF', 'Swiss Franc'],['NGN', 'Nigerian Naira'],
+  ['GHS', 'Ghanaian Cedi'],
+  ['KES', 'Kenyan Shilling'],
+  ['SEK', 'Swedish Krona'],['CNY', 'Chinese Yuan'],
+  ['JPY', 'Japanese Yen'],
+  ['KRW', 'South Korean Won'],
+  ['INR', 'Indian Rupee'],
+  ['PKR', 'Pakistani Rupee'],
+  ['NOK', 'Norwegian Krone'],
+  ['CNY', 'Chinese Yuan'],
+  ['JPY', 'Japanese Yen'],
+  ['KRW', 'South Korean Won'],
+  ['INR', 'Indian Rupee'],
+  ['PKR', 'Pakistani Rupee'],
+  ['BDT', 'Bangladeshi Taka'],
+  ['DKK', 'Danish Krone'],
+  ['PLN', 'Polish Zloty'],
          
             ].map(([currency, name]) => (
 
