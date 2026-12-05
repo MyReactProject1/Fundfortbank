@@ -3,55 +3,94 @@ import { supabase } from '../lib/supabase';
 import Navbar from '../components/Navbar';
 import { useNavigate } from 'react-router-dom';
 
-const formatMoney = (amount, currency = 'USD') =>
-  new Intl.NumberFormat(undefined, { style: 'currency', currency: currency || 'USD' })
-    .format(Number(amount || 0));
+const formatMoney = (amount, currency = 'USD') => {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: 'currency',
+      currency: currency || 'USD'
+    }).format(Number(amount || 0));
+  } catch {
+    return `${currency || 'USD'} ${Number(amount || 0).toLocaleString()}`;
+  }
+};
 
 export default function UserDashboard() {
   const navigate = useNavigate();
+
   const [profile, setProfile] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [activeTab, setActiveTab] = useState('home');
-  const [txFilter, setTxFilter] = useState('all'); // 'all' | 'credit' | 'debit'
+
+  const [txFilter, setTxFilter] = useState('all');
   const [txSearch, setTxSearch] = useState('');
+
   const [restriction, setRestriction] = useState(null);
   const [isImpersonating, setIsImpersonating] = useState(false);
 
-  // Transfer Modal state
+  // Balance visibility
+  const [balanceVisible, setBalanceVisible] = useState(true);
+
+  // Transfer
   const [showTransfer, setShowTransfer] = useState(false);
+
   const [transferForm, setTransferForm] = useState({
     account_id: '',
     amount: '',
     description: '',
     password: ''
   });
-  const [recipientLookup, setRecipientLookup] = useState({ loading: false, name: '', error: '' });
+
+  const [recipientLookup, setRecipientLookup] = useState({
+    loading: false,
+    name: '',
+    error: ''
+  });
+
   const [transferLoading, setTransferLoading] = useState(false);
   const [transferError, setTransferError] = useState('');
 
-  // Receipt Modal state
+  // Receipt
   const [activeReceipt, setActiveReceipt] = useState(null);
 
-  // Basic Profile Edit state
-  const [editForm, setEditForm] = useState({ full_name: '', phone: '', address: '' });
-  const [editLoading, setEditLoading] = useState(false);
-  const [editMessage, setEditMessage] = useState({ type: '', text: '' });
+  // Profile
+  const [editForm, setEditForm] = useState({
+    full_name: '',
+    phone: '',
+    address: ''
+  });
 
-  // Change Password state
+  const [editLoading, setEditLoading] = useState(false);
+  const [editMessage, setEditMessage] = useState({
+    type: '',
+    text: ''
+  });
+
+  // Password
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwLoading, setPwLoading] = useState(false);
-  const [pwMessage, setPwMessage] = useState({ type: '', text: '' });
 
+  const [pwMessage, setPwMessage] = useState({
+    type: '',
+    text: ''
+  });
+
+  // INITIALIZE ACCOUNT
   useEffect(() => {
     const init = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
+      const {
+        data: { session }
+      } = await supabase.auth.getSession();
+
       if (!session) {
         navigate('/');
         return;
       }
 
-      const impersonatedId = localStorage.getItem('impersonated_customer_id');
+      const impersonatedId = localStorage.getItem(
+        'impersonated_customer_id'
+      );
+
       if (impersonatedId) {
         const { data: adminRow } = await supabase
           .from('admins')
@@ -63,9 +102,9 @@ export default function UserDashboard() {
           setIsImpersonating(true);
           fetchUserData(impersonatedId);
           return;
-        } else {
-          localStorage.removeItem('impersonated_customer_id');
         }
+
+        localStorage.removeItem('impersonated_customer_id');
       }
 
       if (session.user?.user_metadata?.must_change_password) {
@@ -80,18 +119,26 @@ export default function UserDashboard() {
 
       fetchUserData(session.user.id);
     };
+
     init();
   }, [navigate]);
 
+  // FETCH CUSTOMER DATA
   async function fetchUserData(userId) {
-    const { data: cust } = await supabase
+    const { data: cust, error } = await supabase
       .from('customers')
       .select('*')
       .eq('id', userId)
       .single();
 
+    if (error) {
+      console.error('Customer fetch error:', error);
+      return;
+    }
+
     if (cust) {
       setProfile(cust);
+
       setEditForm({
         full_name: cust.full_name || '',
         phone: cust.phone || '',
@@ -104,34 +151,66 @@ export default function UserDashboard() {
       .select('*')
       .eq('customer_id', userId)
       .order('created_at', { ascending: false });
+
     setTransactions(trans || []);
   }
 
-  // --- AUTO-LOOKUP RECIPIENT NAME WHEN ACCOUNT NUMBER IS TYPED ---
+  // RECIPIENT ACCOUNT LOOKUP
   useEffect(() => {
     const acc = transferForm.account_id.trim();
+
     if (acc.length < 6) {
-      setRecipientLookup({ loading: false, name: '', error: '' });
+      setRecipientLookup({
+        loading: false,
+        name: '',
+        error: ''
+      });
       return;
     }
 
     let cancelled = false;
+
     const timer = setTimeout(async () => {
-      setRecipientLookup({ loading: true, name: '', error: '' });
+      setRecipientLookup({
+        loading: true,
+        name: '',
+        error: ''
+      });
+
       try {
-        const { data, error } = await supabase.functions.invoke('bank-transfer', {
-          body: { action: 'lookup', account_id: acc }
-        });
+        const { data, error } = await supabase.functions.invoke(
+          'bank-transfer',
+          {
+            body: {
+              action: 'lookup',
+              account_id: acc
+            }
+          }
+        );
+
         if (cancelled) return;
         if (error) throw error;
+
         if (data?.found) {
-          setRecipientLookup({ loading: false, name: data.full_name, error: '' });
+          setRecipientLookup({
+            loading: false,
+            name: data.full_name,
+            error: ''
+          });
         } else {
-          setRecipientLookup({ loading: false, name: '', error: data?.message || 'Account not found' });
+          setRecipientLookup({
+            loading: false,
+            name: '',
+            error: data?.message || 'Account not found'
+          });
         }
-      } catch (_) {
+      } catch {
         if (!cancelled) {
-          setRecipientLookup({ loading: false, name: '', error: 'Could not verify account number' });
+          setRecipientLookup({
+            loading: false,
+            name: '',
+            error: 'Could not verify account number'
+          });
         }
       }
     }, 500);
@@ -142,53 +221,77 @@ export default function UserDashboard() {
     };
   }, [transferForm.account_id]);
 
-  // --- EXECUTE INTRA-BANK TRANSFER ---
+  // TRANSFER
   const handleTransferSubmit = async (e) => {
     e.preventDefault();
     setTransferError('');
 
     const numericAmount = Number(transferForm.amount);
+
     if (!recipientLookup.name) {
-      setTransferError('Please enter a valid recipient account number first.');
+      setTransferError('Please enter a valid recipient account number.');
       return;
     }
+
     if (!numericAmount || numericAmount <= 0) {
       setTransferError('Please enter a valid transfer amount.');
       return;
     }
+
     if (!transferForm.password) {
-      setTransferError('Please enter your account password to authorize this transfer.');
+      setTransferError('Please enter your account password.');
       return;
     }
 
     setTransferLoading(true);
+
     try {
-      const { data, error } = await supabase.functions.invoke('bank-transfer', {
-        body: {
-          action: 'transfer',
-          recipient_account_id: transferForm.account_id.trim(),
-          amount: numericAmount,
-          description: transferForm.description.trim() || 'FundFort Transfer',
-          password: transferForm.password
+      const { data, error } = await supabase.functions.invoke(
+        'bank-transfer',
+        {
+          body: {
+            action: 'transfer',
+            recipient_account_id: transferForm.account_id.trim(),
+            amount: numericAmount,
+            description:
+              transferForm.description.trim() || 'FundFort Transfer',
+            password: transferForm.password
+          }
         }
-      });
+      );
 
       if (error) {
         let msg = error.message;
+
         try {
           const parsed = await error.context?.json();
           if (parsed?.error) msg = parsed.error;
-        } catch (_) {}
+        } catch {}
+
         throw new Error(msg);
       }
 
       if (data?.error) throw new Error(data.error);
 
       setShowTransfer(false);
-      setTransferForm({ account_id: '', amount: '', description: '', password: '' });
-      setRecipientLookup({ loading: false, name: '', error: '' });
+
+      setTransferForm({
+        account_id: '',
+        amount: '',
+        description: '',
+        password: ''
+      });
+
+      setRecipientLookup({
+        loading: false,
+        name: '',
+        error: ''
+      });
+
       setActiveReceipt(data.receipt);
+
       await fetchUserData(profile.id);
+
     } catch (err) {
       setTransferError(err.message || 'Transfer failed.');
     } finally {
@@ -196,86 +299,204 @@ export default function UserDashboard() {
     }
   };
 
-  // --- PRINT / DOWNLOAD INDIVIDUAL TRANSACTION RECEIPT AS PDF ---
+  // PRINT RECEIPT
   const printReceiptPDF = (receipt) => {
     const win = window.open('', '_blank', 'width=720,height=900');
+
     if (!win) return;
-    const formattedAmt = formatMoney(receipt.amount, receipt.currency || profile.currency);
+
+    const formattedAmt = formatMoney(
+      receipt.amount,
+      receipt.currency || profile.currency
+    );
+
     win.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Transaction Receipt - ${receipt.reference || 'FundFort Bank'}</title>
+        <title>FundFort Transaction Receipt</title>
         <style>
-          body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; background: #fff; }
-          .card { max-width: 560px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; overflow: hidden; }
-          .header { background: #002147; color: #fff; padding: 24px; display: flex; justify-content: space-between; align-items: center; }
-          .body { padding: 28px; }
-          .amount { text-align: center; background: #f8fafc; padding: 20px; border-radius: 10px; margin-bottom: 24px; }
-          .amount h1 { margin: 6px 0 0; font-size: 32px; color: #002147; }
-          table { width: 100%; border-collapse: collapse; font-size: 13px; }
-          td { padding: 12px 0; border-bottom: 1px solid #e2e8f0; }
-          td:last-child { text-align: right; font-weight: bold; }
-          .footer { text-align: center; font-size: 11px; color: #64748b; padding: 16px; background: #f8fafc; }
-          @media print { body { padding: 0; } .card { border: none; } }
+          body {
+            font-family: Arial, sans-serif;
+            padding: 32px;
+            color: #0f172a;
+            background: #fff;
+          }
+
+          .card {
+            max-width: 560px;
+            margin: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            overflow: hidden;
+          }
+
+          .header {
+            background: #002147;
+            color: white;
+            padding: 25px;
+          }
+
+          .body {
+            padding: 28px;
+          }
+
+          .amount {
+            background: #f8fafc;
+            text-align: center;
+            padding: 22px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+          }
+
+          .amount h1 {
+            color: #002147;
+            font-size: 30px;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 13px;
+          }
+
+          td {
+            padding: 12px 0;
+            border-bottom: 1px solid #e2e8f0;
+          }
+
+          td:last-child {
+            text-align: right;
+            font-weight: bold;
+          }
+
+          .footer {
+            text-align: center;
+            padding: 18px;
+            color: #64748b;
+            font-size: 11px;
+          }
+
+          @media print {
+            body { padding: 0; }
+          }
         </style>
       </head>
+
       <body>
         <div class="card">
+
           <div class="header">
-            <div><strong style="font-size:18px;">FUNDFORT BANK</strong><br><span style="font-size:11px;opacity:0.8;">Official Transaction Receipt</span></div>
-            <div style="font-size:11px;font-weight:bold;background:#059669;padding:4px 10px;border-radius:20px;">${String(receipt.status || 'COMPLETED').toUpperCase()}</div>
+            <h2>FUNDFORT BANK</h2>
+            <small>Transaction Receipt</small>
           </div>
+
           <div class="body">
+
             <div class="amount">
-              <span style="font-size:11px;text-transform:uppercase;color:#64748b;font-weight:bold;">${receipt.type === 'credit' ? 'Credit Amount' : 'Debit Amount'}</span>
+              <small>TRANSACTION AMOUNT</small>
               <h1>${formattedAmt}</h1>
             </div>
+
             <table>
-              <tr><td>Date &amp; Time</td><td>${new Date(receipt.date).toLocaleString()}</td></tr>
-              <tr><td>Reference</td><td style="font-family:monospace;">${receipt.reference || '—'}</td></tr>
-              <tr><td>Account Holder</td><td>${receipt.sender_name || profile.full_name}</td></tr>
-              <tr><td>Account Number</td><td style="font-family:monospace;">${receipt.sender_account || profile.account_id}</td></tr>
-              ${receipt.recipient_name ? `<tr><td>Beneficiary</td><td>${receipt.recipient_name} (${receipt.recipient_account})</td></tr>` : ''}
-              <tr><td>Description</td><td>${receipt.description || '—'}</td></tr>
+              <tr>
+                <td>Status</td>
+                <td>${String(receipt.status || 'COMPLETED').toUpperCase()}</td>
+              </tr>
+
+              <tr>
+                <td>Date</td>
+                <td>${new Date(receipt.date).toLocaleString()}</td>
+              </tr>
+
+              <tr>
+                <td>Reference</td>
+                <td>${receipt.reference || '—'}</td>
+              </tr>
+
+              <tr>
+                <td>Account Holder</td>
+                <td>${receipt.sender_name || profile.full_name}</td>
+              </tr>
+
+              <tr>
+                <td>Account Number</td>
+                <td>${receipt.sender_account || profile.account_id}</td>
+              </tr>
+
+              ${
+                receipt.recipient_name
+                  ? `<tr>
+                      <td>Beneficiary</td>
+                      <td>${receipt.recipient_name} (${receipt.recipient_account})</td>
+                    </tr>`
+                  : ''
+              }
+
+              <tr>
+                <td>Description</td>
+                <td>${receipt.description || '—'}</td>
+              </tr>
             </table>
+
           </div>
-          <div class="footer">Generated by FundFort Bank • Electronic Transaction Receipt</div>
+
+          <div class="footer">
+            FundFort Bank • Electronic Transaction Receipt
+          </div>
+
         </div>
-        <script>window.onload = () => { window.print(); };</script>
+
+        <script>
+          window.onload = () => window.print();
+        </script>
       </body>
       </html>
     `);
+
     win.document.close();
   };
 
-  // --- SHARE RECEIPT TO WHATSAPP ---
+  // WHATSAPP RECEIPT
   const shareToWhatsApp = (receipt) => {
-    const amt = formatMoney(receipt.amount, receipt.currency || profile.currency);
+    const amt = formatMoney(
+      receipt.amount,
+      receipt.currency || profile.currency
+    );
+
     const text = [
-      `*FUNDFORT BANK — TRANSACTION RECEIPT*`,
+      '*FUNDFORT BANK — TRANSACTION RECEIPT*',
       `Status: ${String(receipt.status || 'Completed').toUpperCase()}`,
       `Amount: ${amt}`,
-      receipt.recipient_name ? `Beneficiary: ${receipt.recipient_name} (${receipt.recipient_account})` : null,
+      receipt.recipient_name
+        ? `Beneficiary: ${receipt.recipient_name} (${receipt.recipient_account})`
+        : null,
       `Description: ${receipt.description || '—'}`,
-      receipt.reference ? `Reference: ${receipt.reference}` : null,
+      `Reference: ${receipt.reference || '—'}`,
       `Date: ${new Date(receipt.date).toLocaleString()}`
     ].filter(Boolean).join('\n');
 
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
-  // --- PRINT / DOWNLOAD FULL STATEMENT OF ACCOUNT (PDF) ---
+  // STATEMENT OF ACCOUNT
   const printStatementOfAccount = () => {
     const win = window.open('', '_blank', 'width=850,height=1000');
+
     if (!win) return;
+
     const rows = transactions.map((t) => `
       <tr>
         <td>${new Date(t.created_at).toLocaleDateString()}</td>
         <td>${t.description || 'Transaction'}</td>
-        <td style="text-transform:capitalize;">${t.type}</td>
-        <td style="text-align:right;font-weight:bold;color:${t.type === 'credit' ? '#059669' : '#0f172a'};">
-          ${t.type === 'credit' ? '+' : '-'}${formatMoney(t.amount, profile.currency)}
+        <td>${t.type}</td>
+        <td style="text-align:right;">
+          ${t.type === 'credit' ? '+' : '-'}
+          ${formatMoney(t.amount, profile.currency)}
         </td>
         <td>${t.status || 'completed'}</td>
       </tr>
@@ -285,66 +506,127 @@ export default function UserDashboard() {
       <!DOCTYPE html>
       <html>
       <head>
-        <title>Statement of Account - ${profile.account_id}</title>
+        <title>FundFort Statement</title>
+
         <style>
-          body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; }
-          .top { display: flex; justify-content: space-between; border-bottom: 3px solid #002147; padding-bottom: 16px; margin-bottom: 24px; }
-          .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; background: #f8fafc; padding: 16px; border-radius: 8px; margin-bottom: 24px; font-size: 13px; }
-          table { width: 100%; border-collapse: collapse; font-size: 12px; }
-          th { background: #002147; color: #fff; text-align: left; padding: 10px; }
-          td { padding: 10px; border-bottom: 1px solid #e2e8f0; }
-          .footer { margin-top: 32px; font-size: 11px; color: #64748b; text-align: center; }
+          body {
+            font-family: Arial, sans-serif;
+            padding: 32px;
+            color: #0f172a;
+          }
+
+          .top {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 3px solid #002147;
+            padding-bottom: 18px;
+          }
+
+          .meta {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            background: #f8fafc;
+            padding: 18px;
+            margin: 25px 0;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+          }
+
+          th {
+            background: #002147;
+            color: white;
+            padding: 12px;
+            text-align: left;
+          }
+
+          td {
+            padding: 11px;
+            border-bottom: 1px solid #e2e8f0;
+          }
+
+          @media print {
+            body { padding: 0; }
+          }
         </style>
       </head>
+
       <body>
+
         <div class="top">
+
           <div>
-            <h1 style="margin:0;color:#002147;font-size:22px;">FUNDFORT BANK</h1>
-            <p style="margin:4px 0 0;font-size:12px;color:#64748b;">Official Statement of Account</p>
+            <h1 style="color:#002147;">FUNDFORT BANK</h1>
+            <p>Statement of Account</p>
           </div>
-          <div style="text-align:right;font-size:12px;">
-            <strong>Generated:</strong> ${new Date().toLocaleString()}<br>
-            <strong>Currency:</strong> ${profile.currency || 'USD'}
+
+          <div>
+            Generated: ${new Date().toLocaleString()}
           </div>
+
         </div>
+
         <div class="meta">
-          <div><strong>Account Name:</strong> ${profile.full_name}</div>
-          <div><strong>Account Number:</strong> ${profile.account_id}</div>
-          <div><strong>Email:</strong> ${profile.email}</div>
-          <div><strong>Available Balance:</strong> ${formatMoney(profile.balance, profile.currency)}</div>
+          <div><b>Account Name:</b> ${profile.full_name}</div>
+          <div><b>Account Number:</b> ${profile.account_id}</div>
+          <div><b>Email:</b> ${profile.email}</div>
+          <div><b>Currency:</b> ${profile.currency || 'USD'}</div>
+          <div><b>Available Balance:</b> ${formatMoney(profile.balance, profile.currency)}</div>
         </div>
+
         <table>
           <thead>
-            <tr><th>Date</th><th>Description</th><th>Type</th><th style="text-align:right;">Amount</th><th>Status</th></tr>
+            <tr>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Status</th>
+            </tr>
           </thead>
+
           <tbody>
-            ${rows || '<tr><td colspan="5" style="text-align:center;padding:24px;color:#94a3b8;">No transactions recorded.</td></tr>'}
+            ${rows || '<tr><td colspan="5">No transactions recorded.</td></tr>'}
           </tbody>
         </table>
-        <div class="footer">FundFort Bank • Official Statement of Account</div>
-        <script>window.onload = () => { window.print(); };</script>
+
+        <script>
+          window.onload = () => window.print();
+        </script>
+
       </body>
       </html>
     `);
+
     win.document.close();
   };
 
+  // EXIT ADMIN VIEW
   const handleExitImpersonation = () => {
     localStorage.removeItem('impersonated_customer_id');
     navigate('/admin');
   };
 
-  // --- SAVE BASIC PROFILE & SEND ACCOUNT CHANGE ALERT ---
+  // UPDATE PROFILE
   const handleSaveBasicInfo = async (e) => {
     e.preventDefault();
+
     setEditMessage({ type: '', text: '' });
 
     if (profile?.profile_edit_locked) {
-      setEditMessage({ type: 'error', text: 'Profile editing is currently locked by the administrator.' });
+      setEditMessage({
+        type: 'error',
+        text: 'Profile editing is currently locked.'
+      });
       return;
     }
 
     setEditLoading(true);
+
     try {
       const { error } = await supabase
         .from('customers')
@@ -361,39 +643,57 @@ export default function UserDashboard() {
         body: {
           customer_id: profile.id,
           event_type: 'security_alert',
-          description: 'Your account profile details (name, phone, or address) were updated.'
+          description: 'Your account profile details were updated.'
         }
       });
 
       await fetchUserData(profile.id);
-      setEditMessage({ type: 'success', text: 'Account information updated and alert sent.' });
+
+      setEditMessage({
+        type: 'success',
+        text: 'Account information updated successfully.'
+      });
+
     } catch (err) {
-      setEditMessage({ type: 'error', text: err.message || 'Could not update account information.' });
+      setEditMessage({
+        type: 'error',
+        text: err.message || 'Could not update information.'
+      });
     } finally {
       setEditLoading(false);
     }
   };
 
-  // --- CHANGE PASSWORD & SEND SECURITY ALERT ---
+  // CHANGE PASSWORD
   const handleChangePassword = async (e) => {
     e.preventDefault();
+
     setPwMessage({ type: '', text: '' });
 
     if (newPassword.length < 6) {
-      setPwMessage({ type: 'error', text: 'Password must be at least 6 characters.' });
+      setPwMessage({
+        type: 'error',
+        text: 'Password must be at least 6 characters.'
+      });
       return;
     }
+
     if (newPassword !== confirmPassword) {
-      setPwMessage({ type: 'error', text: 'Passwords do not match.' });
+      setPwMessage({
+        type: 'error',
+        text: 'Passwords do not match.'
+      });
       return;
     }
 
     setPwLoading(true);
+
     try {
       const { error } = await supabase.auth.updateUser({
         password: newPassword,
         data: { must_change_password: false }
       });
+
       if (error) throw error;
 
       await supabase.functions.invoke('send-bank-alert', {
@@ -406,245 +706,399 @@ export default function UserDashboard() {
 
       setNewPassword('');
       setConfirmPassword('');
-      setPwMessage({ type: 'success', text: 'Password updated and security alert sent.' });
+
+      setPwMessage({
+        type: 'success',
+        text: 'Password updated successfully.'
+      });
+
     } catch (err) {
-      setPwMessage({ type: 'error', text: err.message || 'Could not update password.' });
+      setPwMessage({
+        type: 'error',
+        text: err.message || 'Could not update password.'
+      });
     } finally {
       setPwLoading(false);
     }
   };
 
+  // QUICK ACTIONS
   const handleQuickAction = (action) => {
     if (action === 'transfer') {
       if (profile.account_status === 'frozen') {
-        setRestriction({ title: 'Account Frozen', reason: 'Your account is currently frozen. Please contact support.' });
-        return;
-      }
-      if (profile.transfer_restricted) {
         setRestriction({
-          title: 'Transfer Unavailable',
-          reason: profile.transfer_reason || 'Transfers are currently restricted on this account.'
+          title: 'Account Frozen',
+          reason: 'Your account is currently frozen. Please contact support.'
         });
         return;
       }
+
+      if (profile.transfer_restricted) {
+        setRestriction({
+          title: 'Transfer Unavailable',
+          reason: profile.transfer_reason || 'Transfers are restricted.'
+        });
+        return;
+      }
+
       setTransferError('');
       setShowTransfer(true);
       return;
     }
+
     if (action === 'statement') {
       printStatementOfAccount();
       return;
     }
-    if (action === 'withdraw' && profile.withdraw_restricted) {
-      setRestriction({
-        title: 'Withdrawal Unavailable',
-        reason: profile.withdraw_reason || 'Withdrawals are currently restricted on this account.'
-      });
+
+    if (action === 'withdraw') {
+      if (
+        profile.account_status === 'frozen' ||
+        profile.withdraw_restricted
+      ) {
+        setRestriction({
+          title: 'Withdrawal Unavailable',
+          reason: profile.withdraw_reason || 'Withdrawals are currently restricted.'
+        });
+      } else {
+        setRestriction({
+          title: 'Withdrawal Service',
+          reason: 'Please contact the bank for withdrawal assistance.'
+        });
+      }
     }
   };
 
+  // LOADING
   if (!profile) {
     return (
-      <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center text-slate-400 text-sm font-medium">
-        Loading account...
+      <div className="min-h-screen bg-[#F5F7FB] flex items-center justify-center">
+        <div className="text-center">
+
+          <img
+            src="/logo.png"
+            alt="FundFort"
+            className="w-14 h-14 object-contain mx-auto mb-4"
+          />
+
+          <p className="text-sm font-medium text-slate-500">
+            Loading your account...
+          </p>
+
+        </div>
       </div>
     );
   }
 
   const firstName = (profile.full_name || 'Customer').split(' ')[0];
+
   const accountLast4 = String(profile.account_id || '0000').slice(-4);
 
+  const maskedBalance = '••••••••';
+
   const filteredTransactions = transactions.filter((t) => {
-    const matchesType = txFilter === 'all' || t.type === txFilter;
+    const matchesType =
+      txFilter === 'all' || t.type === txFilter;
+
     const query = txSearch.trim().toLowerCase();
+
     const matchesQuery =
       !query ||
       String(t.description || '').toLowerCase().includes(query) ||
       String(t.status || '').toLowerCase().includes(query) ||
       String(t.amount || '').includes(query);
+
     return matchesType && matchesQuery;
   });
 
+  const cardClass =
+    'bg-white border border-slate-200 rounded-2xl shadow-sm';
+
+  const buttonClass =
+    'rounded-xl transition duration-200 cursor-pointer';
+
   return (
-    <div className="min-h-screen bg-[#F7F9FC] text-slate-800 pb-28 md:pb-12">
+    <div className="min-h-screen bg-[#F5F7FB] text-slate-800 pb-24 md:pb-12">
+
+      {/* ADMIN VIEW */}
       {isImpersonating && (
-        <div className="bg-[#C49A45] text-[#002147] px-4 py-2.5 text-xs font-bold flex items-center justify-between gap-3">
-          <span>Admin Session: Viewing {profile.full_name} ({profile.email})</span>
+        <div className="bg-amber-100 border-b border-amber-200 px-4 py-3 text-xs font-semibold text-amber-900 flex items-center justify-between gap-3">
+
+          <span>
+            Admin session: Viewing {profile.full_name}
+          </span>
+
           <button
             onClick={handleExitImpersonation}
-            className="bg-[#002147] text-white px-3 py-1 text-[11px] font-bold uppercase tracking-wider hover:bg-[#07345F] whitespace-nowrap cursor-pointer"
+            className="bg-[#002147] text-white px-4 py-2 rounded-lg"
           >
-            Exit to Admin
+            Exit Admin View
           </button>
+
         </div>
       )}
 
-      <Navbar userType={isImpersonating ? 'Super Admin (Viewing Customer)' : 'Standard User'} />
+      <Navbar
+        userType={
+          isImpersonating
+            ? 'Super Admin (Viewing Customer)'
+            : 'Standard User'
+        }
+      />
 
-      <main className="max-w-2xl mx-auto px-4 pt-6 md:pt-10">
-        {/* ACCOUNT HEADER */}
-        <header className="flex items-center justify-between gap-4 mb-7">
-          <div className="flex items-center gap-3.5 min-w-0">
+      <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-6 md:pt-9">
+
+        {/* BRAND AND USER HEADER */}
+        <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 mb-8">
+
+          <div className="flex items-center gap-3">
+
             <img
-              src={profile.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.full_name || 'Customer')}`}
-              alt={profile.full_name || 'Account holder'}
-              className="w-12 h-12 rounded-full border border-slate-200 object-cover flex-shrink-0"
+              src="/logo.png"
+              alt="FundFort Bank"
+              className="w-12 h-12 object-contain flex-shrink-0"
             />
-            <div className="min-w-0">
-              <h1 className="text-xl sm:text-2xl font-bold text-[#002147] truncate">
-                Hello, {firstName}
-              </h1>
-              <p className="text-xs text-slate-500 font-medium truncate">
-                {profile.account_type || 'Standard'} Account • {profile.account_id || `•••• ${accountLast4}`}
+
+            <div>
+
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-slate-400">
+                FundFort Bank
               </p>
+
+              <h1 className="text-xl sm:text-2xl font-bold text-[#002147]">
+                Welcome, {firstName}
+              </h1>
+
+              <p className="text-xs text-slate-500 mt-1">
+                Your personal banking dashboard
+              </p>
+
             </div>
+
           </div>
 
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex items-center gap-3">
+
+            <img
+              src={
+                profile.avatar_url ||
+                `https://ui-avatars.com/api/?name=${encodeURIComponent(profile.full_name || 'Customer')}&background=002147&color=fff`
+              }
+              alt="Account holder"
+              className="w-11 h-11 rounded-full border-2 border-white shadow-sm object-cover"
+            />
+
+            <div className="min-w-0">
+
+              <p className="font-bold text-sm text-[#002147] truncate">
+                {profile.full_name}
+              </p>
+
+              <p className="text-xs text-slate-500">
+                {profile.account_type || 'Standard'} Account
+              </p>
+
+            </div>
+
             <button
               onClick={() => setActiveTab(activeTab === 'more' ? 'home' : 'more')}
-              className="hidden md:inline-flex items-center gap-1.5 border border-slate-300 bg-white px-4 py-2 text-xs font-bold uppercase tracking-wider text-[#002147] hover:border-[#002147] transition cursor-pointer"
+              className={`hidden md:block ${buttonClass} border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-[#002147] hover:bg-slate-50`}
             >
               {activeTab === 'more' ? '← Overview' : 'Settings'}
             </button>
+
           </div>
+
         </header>
 
         {activeTab === 'more' ? (
+
+          /* SETTINGS PAGE */
           <div className="space-y-6">
+
             {/* ACCOUNT SUMMARY */}
-            <section className="bg-white border border-slate-200 shadow-sm overflow-hidden">
-              <div className="h-1 w-full bg-gradient-to-r from-[#C49A45] via-[#E9CE91] to-[#C49A45]"></div>
-              <div className="p-6">
-                <h2 className="text-base font-bold text-[#002147] mb-4">Account Summary</h2>
-                <dl className="divide-y divide-slate-100 text-xs sm:text-sm">
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Account Holder</dt>
-                    <dd className="font-semibold text-slate-900 text-right">{profile.full_name}</dd>
+            <section className={`${cardClass} overflow-hidden`}>
+
+              <div className="p-6 sm:p-7">
+
+                <div className="flex items-center justify-between mb-6">
+
+                  <div>
+                    <h2 className="text-lg font-bold text-[#002147]">
+                      Account Overview
+                    </h2>
+
+                    <p className="text-xs text-slate-500 mt-1">
+                      Your registered banking information
+                    </p>
                   </div>
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Email Address</dt>
-                    <dd className="font-semibold text-slate-900 text-right break-all">{profile.email}</dd>
-                  </div>
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Account Number</dt>
-                    <dd className="font-mono font-bold text-[#002147]">{profile.account_id || '—'}</dd>
-                  </div>
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Account Type</dt>
-                    <dd className="font-semibold text-slate-900">{profile.account_type || 'Standard'}</dd>
-                  </div>
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Currency</dt>
-                    <dd className="font-semibold text-slate-900">{profile.currency || 'USD'}</dd>
-                  </div>
-                  <div className="py-3 flex justify-between gap-4">
-                    <dt className="text-slate-500">Status</dt>
-                    <dd className="font-bold uppercase text-xs text-emerald-700">
-                      {profile.account_status || 'active'}
-                    </dd>
-                  </div>
-                </dl>
+
+                  <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase px-3 py-1.5 rounded-full">
+                    {profile.account_status || 'Active'}
+                  </span>
+
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-x-10">
+
+                  {[
+                    ['Account Holder', profile.full_name],
+                    ['Email Address', profile.email],
+                    ['Account Number', profile.account_id],
+                    ['Account Type', profile.account_type || 'Standard'],
+                    ['Currency', profile.currency || 'USD'],
+                    ['Account Status', profile.account_status || 'Active']
+                  ].map(([label, value]) => (
+
+                    <div
+                      key={label}
+                      className="py-4 border-b border-slate-100"
+                    >
+
+                      <p className="text-xs text-slate-400 mb-1">
+                        {label}
+                      </p>
+
+                      <p className="text-sm font-semibold text-slate-800 break-all">
+                        {value || '—'}
+                      </p>
+
+                    </div>
+
+                  ))}
+
+                </div>
 
                 <button
                   onClick={printStatementOfAccount}
-                  className="mt-5 w-full bg-[#002147] py-3.5 text-xs font-bold uppercase tracking-widest text-white hover:bg-[#07345F] transition cursor-pointer"
+                  className={`${buttonClass} mt-6 w-full sm:w-auto bg-[#002147] text-white px-6 py-3.5 text-xs font-bold hover:bg-[#07345F]`}
                 >
-                  Download Statement (PDF)
+                  Download Account Statement
                 </button>
+
               </div>
             </section>
 
-            {/* EDIT BASIC INFORMATION */}
-            <section className="bg-white border border-slate-200 p-6 shadow-sm">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <h3 className="text-base font-bold text-[#002147]">Profile Details</h3>
-                {profile.profile_edit_locked && (
-                  <span className="bg-rose-50 border border-rose-200 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-rose-700">
-                    Locked
-                  </span>
-                )}
+            {/* PROFILE DETAILS */}
+            <section className={`${cardClass} p-6 sm:p-7`}>
+
+              <div className="mb-6">
+
+                <h3 className="text-lg font-bold text-[#002147]">
+                  Personal Information
+                </h3>
+
+                <p className="text-xs text-slate-500 mt-1">
+                  Manage your registered contact information.
+                </p>
+
               </div>
-              <p className="text-xs text-slate-500 mb-5">
-                {profile.profile_edit_locked
-                  ? 'Profile updates are currently restricted by the administrator.'
-                  : 'Keep your contact information up to date.'}
-              </p>
+
+              {profile.profile_edit_locked && (
+                <div className="mb-4 rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+                  Profile editing is currently locked by the administrator.
+                </div>
+              )}
 
               {editMessage.text && (
-                <div
-                  className={`mb-4 border px-4 py-3 text-xs font-medium ${
-                    editMessage.type === 'error'
-                      ? 'border-rose-200 bg-rose-50 text-rose-700'
-                      : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                  }`}
-                >
+                <div className={`mb-4 rounded-lg p-3 text-xs ${
+                  editMessage.type === 'error'
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-emerald-50 text-emerald-700'
+                }`}>
                   {editMessage.text}
                 </div>
               )}
 
-              <form onSubmit={handleSaveBasicInfo} className="space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    disabled={profile.profile_edit_locked}
-                    value={editForm.full_name}
-                    onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })}
-                    className="w-full border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#002147] disabled:bg-slate-100"
-                  />
+              <form
+                onSubmit={handleSaveBasicInfo}
+                className="grid sm:grid-cols-2 gap-5"
+              >
+
+                {[
+                  ['Full Name', 'full_name', 'text'],
+                  ['Phone Number', 'phone', 'tel'],
+                  ['Residential Address', 'address', 'text']
+                ].map(([label, key, type]) => (
+
+                  <div
+                    key={key}
+                    className={key === 'address' ? 'sm:col-span-2' : ''}
+                  >
+
+                    <label className="block text-xs font-semibold text-slate-600 mb-2">
+                      {label}
+                    </label>
+
+                    <input
+                      type={type}
+                      required={key === 'full_name'}
+                      disabled={profile.profile_edit_locked}
+                      value={editForm[key]}
+                      onChange={(e) =>
+                        setEditForm({
+                          ...editForm,
+                          [key]: e.target.value
+                        })
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#002147] focus:bg-white disabled:opacity-50"
+                    />
+
+                  </div>
+
+                ))}
+
+                <div className="sm:col-span-2">
+
+                  <button
+                    disabled={editLoading || profile.profile_edit_locked}
+                    className={`${buttonClass} bg-[#002147] text-white px-7 py-3.5 text-xs font-bold hover:bg-[#07345F] disabled:opacity-50`}
+                  >
+                    {editLoading ? 'Saving...' : 'Save Changes'}
+                  </button>
+
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">Phone Number</label>
-                  <input
-                    type="tel"
-                    disabled={profile.profile_edit_locked}
-                    value={editForm.phone}
-                    onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                    className="w-full border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#002147] disabled:bg-slate-100"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">Residential Address</label>
-                  <input
-                    type="text"
-                    disabled={profile.profile_edit_locked}
-                    value={editForm.address}
-                    onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
-                    className="w-full border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#002147] disabled:bg-slate-100"
-                  />
-                </div>
-                <button
-                  disabled={editLoading || profile.profile_edit_locked}
-                  className="w-full bg-[#002147] text-white py-3.5 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition disabled:opacity-50 cursor-pointer"
-                >
-                  {editLoading ? 'Saving...' : 'Save Changes'}
-                </button>
+
               </form>
             </section>
 
-            {/* CHANGE PASSWORD */}
+            {/* PASSWORD */}
             {!isImpersonating && (
-              <section className="bg-white border border-slate-200 p-6 shadow-sm">
-                <h3 className="text-base font-bold text-[#002147] mb-1">Security &amp; Password</h3>
-                <p className="text-xs text-slate-500 mb-5">Change your account sign-in password.</p>
+              <section className={`${cardClass} p-6 sm:p-7`}>
+
+                <div className="mb-6">
+
+                  <h3 className="text-lg font-bold text-[#002147]">
+                    Security & Password
+                  </h3>
+
+                  <p className="text-xs text-slate-500 mt-1">
+                    Keep your account secure by updating your password.
+                  </p>
+
+                </div>
 
                 {pwMessage.text && (
-                  <div
-                    className={`mb-4 border px-4 py-3 text-xs font-medium ${
-                      pwMessage.type === 'error'
-                        ? 'border-rose-200 bg-rose-50 text-rose-700'
-                        : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                    }`}
-                  >
+                  <div className={`mb-4 rounded-lg p-3 text-xs ${
+                    pwMessage.type === 'error'
+                      ? 'bg-rose-50 text-rose-700'
+                      : 'bg-emerald-50 text-emerald-700'
+                  }`}>
                     {pwMessage.text}
                   </div>
                 )}
 
-                <form onSubmit={handleChangePassword} className="space-y-4">
+                <form
+                  onSubmit={handleChangePassword}
+                  className="grid sm:grid-cols-2 gap-5"
+                >
+
                   <div>
-                    <label className="text-xs font-semibold text-[#002147] block mb-1.5">New Password</label>
+
+                    <label className="block text-xs font-semibold text-slate-600 mb-2">
+                      New Password
+                    </label>
+
                     <input
                       type="password"
                       required
@@ -652,438 +1106,791 @@ export default function UserDashboard() {
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="Minimum 6 characters"
-                      className="w-full border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#002147]"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#002147]"
                     />
+
                   </div>
+
                   <div>
-                    <label className="text-xs font-semibold text-[#002147] block mb-1.5">Confirm New Password</label>
+
+                    <label className="block text-xs font-semibold text-slate-600 mb-2">
+                      Confirm Password
+                    </label>
+
                     <input
                       type="password"
                       required
                       minLength={6}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter new password"
-                      className="w-full border border-slate-300 px-3.5 py-3 text-sm outline-none focus:border-[#002147]"
+                      placeholder="Confirm new password"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none focus:border-[#002147]"
                     />
+
                   </div>
-                  <button
-                    disabled={pwLoading}
-                    className="w-full bg-[#002147] text-white py-3.5 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition disabled:opacity-50 cursor-pointer"
-                  >
-                    {pwLoading ? 'Updating...' : 'Update Password'}
-                  </button>
+
+                  <div className="sm:col-span-2">
+
+                    <button
+                      disabled={pwLoading}
+                      className={`${buttonClass} bg-[#002147] text-white px-7 py-3.5 text-xs font-bold hover:bg-[#07345F] disabled:opacity-50`}
+                    >
+                      {pwLoading ? 'Updating...' : 'Update Password'}
+                    </button>
+
+                  </div>
+
                 </form>
               </section>
             )}
+
           </div>
+
         ) : (
+
+          /* MAIN DASHBOARD */
           <>
+
             {/* BALANCE CARD */}
-            <section className="bg-[#002147] text-white shadow-lg mb-7 relative overflow-hidden border border-[#002147]">
-              <div className="h-1 w-full bg-gradient-to-r from-[#C49A45] via-[#E9CE91] to-[#C49A45]"></div>
-              <div className="p-7 sm:p-8 relative z-10">
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <p className="text-[#E7C778] text-[11px] font-bold uppercase tracking-[0.2em]">
-                    Available Balance
-                  </p>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-300">
-                    {profile.currency || 'USD'}
-                  </span>
+            <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#002147] via-[#07345F] to-[#00152E] text-white shadow-xl mb-7">
+
+              <div className="absolute -right-20 -top-24 w-80 h-80 border border-white/10 rounded-full"></div>
+
+              <div className="absolute -right-5 -bottom-36 w-72 h-72 border border-white/10 rounded-full"></div>
+
+              <div className="relative z-10 p-6 sm:p-9">
+
+                <div className="flex items-center justify-between gap-3 mb-6">
+
+                  <div>
+
+                    <p className="text-xs text-slate-300 font-medium">
+                      Available Balance
+                    </p>
+
+                    <div className="flex items-center gap-2 mt-2">
+
+                      <span className="text-[10px] font-bold uppercase tracking-wider bg-white/10 text-[#E7C778] px-3 py-1.5 rounded-full">
+                        {profile.currency || 'USD'}
+                      </span>
+
+                      <span className="text-[10px] text-emerald-300 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full"></span>
+                        Account balance
+                      </span>
+
+                    </div>
+
+                  </div>
+
+                  {/* HIDE / SHOW BALANCE */}
+                  <button
+                    type="button"
+                    onClick={() => setBalanceVisible(!balanceVisible)}
+                    aria-label={balanceVisible ? 'Hide balance' : 'Show balance'}
+                    className="flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/10 px-4 py-2.5 text-xs font-semibold transition cursor-pointer"
+                  >
+
+                    {balanceVisible ? (
+
+                      <>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/>
+                          <circle cx="12" cy="12" r="3"/>
+                        </svg>
+
+                        Hide
+                      </>
+
+                    ) : (
+
+                      <>
+                        <svg
+                          xmlns="http://www.w3.org/2000/svg"
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <path d="M3 3l18 18"/>
+                          <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8"/>
+                          <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a14 14 0 0 1-3 3.8"/>
+                          <path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.3 0 2.5-.3 3.6-.8"/>
+                        </svg>
+
+                        Show
+                      </>
+
+                    )}
+
+                  </button>
+
                 </div>
 
-                <h2 className="text-3xl sm:text-5xl font-black tracking-tight">
-                  {formatMoney(profile.balance, profile.currency)}
+                <h2 className="text-3xl sm:text-5xl font-bold tracking-tight break-all">
+                  {balanceVisible
+                    ? formatMoney(profile.balance, profile.currency)
+                    : maskedBalance}
                 </h2>
 
-                <div className="mt-7 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <span className="font-mono text-slate-200">
-                    Account No: <strong className="text-white">{profile.account_id || '—'}</strong>
-                  </span>
-                  <span className="uppercase tracking-wider text-[11px] font-bold text-[#E7C778]">
-                    {profile.account_status || 'active'}
-                  </span>
+                <div className="mt-9 pt-5 border-t border-white/15 flex flex-wrap items-center justify-between gap-4">
+
+                  <div>
+
+                    <p className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">
+                      Account Number
+                    </p>
+
+                    <p className="font-mono text-sm font-semibold tracking-wider">
+                      {balanceVisible
+                        ? profile.account_id || '—'
+                        : `•••• •••• ${accountLast4}`}
+                    </p>
+
+                  </div>
+
+                  <div className="text-right">
+
+                    <p className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">
+                      Account Status
+                    </p>
+
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300 capitalize">
+                      <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full"></span>
+                      {profile.account_status || 'Active'}
+                    </span>
+
+                  </div>
+
                 </div>
+
               </div>
-              <div className="absolute -right-16 -top-16 w-56 h-56 rounded-full border border-white/10 pointer-events-none"></div>
             </section>
 
             {/* QUICK ACTIONS */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
-              <button
-                onClick={() => handleQuickAction('transfer')}
-                className="bg-[#002147] text-white p-4 text-left hover:bg-[#07345F] transition cursor-pointer"
-              >
-                <span className="block text-base font-bold text-[#E7C778] mb-1">⇄</span>
-                <span className="block text-xs font-bold uppercase tracking-wider">Transfer</span>
-              </button>
+            <section className="mb-8">
 
-              <button
-                onClick={() => handleQuickAction('statement')}
-                className="bg-white border border-slate-200 text-[#002147] p-4 text-left hover:border-[#002147] transition cursor-pointer"
-              >
-                <span className="block text-base font-bold text-[#C49A45] mb-1">▤</span>
-                <span className="block text-xs font-bold uppercase tracking-wider">Statement</span>
-              </button>
+              <div className="flex items-center justify-between mb-4">
 
-              <button
-                onClick={() => handleQuickAction('withdraw')}
-                className="bg-white border border-slate-200 text-[#002147] p-4 text-left hover:border-[#002147] transition cursor-pointer"
-              >
-                <span className="block text-base font-bold text-[#C49A45] mb-1">↓</span>
-                <span className="block text-xs font-bold uppercase tracking-wider">Withdraw</span>
-              </button>
+                <h3 className="text-base font-bold text-[#002147]">
+                  Quick Actions
+                </h3>
 
-              <button
-                onClick={() => setActiveTab('more')}
-                className="bg-white border border-slate-200 text-[#002147] p-4 text-left hover:border-[#002147] transition cursor-pointer"
-              >
-                <span className="block text-base font-bold text-[#C49A45] mb-1">⚙</span>
-                <span className="block text-xs font-bold uppercase tracking-wider">Settings</span>
-              </button>
-            </div>
+                <span className="text-xs text-slate-400">
+                  Banking services
+                </span>
 
-            {/* RECENT TRANSACTIONS */}
-            <section className="bg-white border border-slate-200 p-6 shadow-sm">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
-                <div>
-                  <h3 className="text-base font-bold text-[#002147]">Transaction History</h3>
-                  <p className="text-xs text-slate-500">Select any transaction to view or print its receipt.</p>
-                </div>
-
-                <button
-                  onClick={printStatementOfAccount}
-                  className="text-xs font-bold uppercase tracking-wider text-[#002147] hover:text-[#C49A45] transition self-start sm:self-auto cursor-pointer"
-                >
-                  Print PDF →
-                </button>
               </div>
 
-              {/* FILTER & SEARCH */}
-              <div className="flex flex-col sm:flex-row gap-3 mb-5">
-                <input
-                  type="text"
-                  value={txSearch}
-                  onChange={(e) => setTxSearch(e.target.value)}
-                  placeholder="Search description or amount..."
-                  className="flex-1 border border-slate-300 px-3.5 py-2 text-xs text-slate-800 outline-none focus:border-[#002147]"
-                />
-                <div className="flex border border-slate-300 divide-x divide-slate-300 self-start">
-                  {[
-                    ['all', 'All'],
-                    ['credit', 'Credits'],
-                    ['debit', 'Debits']
-                  ].map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setTxFilter(key)}
-                      className={`px-3 py-2 text-xs font-bold transition cursor-pointer ${
-                        txFilter === key
-                          ? 'bg-[#002147] text-white'
-                          : 'bg-white text-slate-600 hover:bg-slate-50'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
 
-              <div className="divide-y divide-slate-100">
-                {filteredTransactions.map((t) => (
-                  <div
-                    key={t.id}
-                    onClick={() =>
-                      setActiveReceipt({
-                        reference: t.id?.slice(0, 12).toUpperCase(),
-                        amount: t.amount,
-                        currency: profile.currency,
-                        type: t.type,
-                        status: t.status || 'completed',
-                        date: t.created_at,
-                        sender_name: profile.full_name,
-                        sender_account: profile.account_id,
-                        description: t.description
-                      })
-                    }
-                    className="py-3.5 flex items-center justify-between gap-4 cursor-pointer hover:bg-slate-50 px-2 -mx-2 transition"
+                {[
+                  {
+                    title: 'Transfer',
+                    icon: '↗',
+                    action: () => handleQuickAction('transfer'),
+                    primary: true
+                  },
+                  {
+                    title: 'Statement',
+                    icon: '▤',
+                    action: () => handleQuickAction('statement')
+                  },
+                  {
+                    title: 'Withdraw',
+                    icon: '↓',
+                    action: () => handleQuickAction('withdraw')
+                  },
+                  {
+                    title: 'Settings',
+                    icon: '⚙',
+                    action: () => setActiveTab('more')
+                  }
+                ].map((item) => (
+
+                  <button
+                    key={item.title}
+                    onClick={item.action}
+                    className={`${buttonClass} p-5 text-left border ${
+                      item.primary
+                        ? 'bg-[#002147] border-[#002147] text-white shadow-md'
+                        : 'bg-white border-slate-200 text-[#002147] hover:border-[#002147]'
+                    }`}
                   >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div
-                        className={`w-9 h-9 flex-shrink-0 flex items-center justify-center text-xs font-bold border ${
-                          t.type === 'credit'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-slate-50 text-[#002147] border-slate-200'
-                        }`}
-                      >
-                        {t.type === 'credit' ? '+' : '−'}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="font-semibold text-sm text-slate-900 truncate">
-                          {t.description || 'Transaction'}
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          {new Date(t.created_at).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric'
-                          })}{' '}
-                          • <span className="capitalize">{t.status || 'completed'}</span>
-                        </p>
-                      </div>
+
+                    <div className={`w-10 h-10 flex items-center justify-center rounded-xl text-xl mb-4 ${
+                      item.primary
+                        ? 'bg-white/10 text-[#E7C778]'
+                        : 'bg-[#F0F4F9] text-[#002147]'
+                    }`}>
+                      {item.icon}
                     </div>
 
-                    <p
-                      className={`font-bold text-sm whitespace-nowrap ${
-                        t.type === 'credit' ? 'text-emerald-700' : 'text-slate-900'
-                      }`}
-                    >
-                      {t.type === 'credit' ? '+' : '-'}
-                      {formatMoney(t.amount, profile.currency)}
+                    <p className="text-sm font-bold">
+                      {item.title}
                     </p>
-                  </div>
+
+                    <p className={`text-[10px] mt-1 ${
+                      item.primary ? 'text-slate-300' : 'text-slate-400'
+                    }`}>
+                      {item.title === 'Transfer'
+                        ? 'Send money'
+                        : item.title === 'Statement'
+                        ? 'View records'
+                        : item.title === 'Withdraw'
+                        ? 'Access funds'
+                        : 'Manage account'}
+                    </p>
+
+                  </button>
+
                 ))}
 
-                {filteredTransactions.length === 0 && (
-                  <p className="text-center py-10 text-slate-400 text-xs">
-                    No matching transactions found.
-                  </p>
-                )}
               </div>
             </section>
+
+            {/* TRANSACTION HISTORY */}
+            <section className={`${cardClass} overflow-hidden`}>
+
+              <div className="p-5 sm:p-7">
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
+
+                  <div>
+
+                    <h3 className="text-lg font-bold text-[#002147]">
+                      Recent Transactions
+                    </h3>
+
+                    <p className="text-xs text-slate-500 mt-1">
+                      Monitor your account activity.
+                    </p>
+
+                  </div>
+
+                  <button
+                    onClick={printStatementOfAccount}
+                    className={`${buttonClass} bg-[#F0F4F9] hover:bg-[#E4EBF3] text-[#002147] px-4 py-2.5 text-xs font-bold`}
+                  >
+                    Download Statement ↓
+                  </button>
+
+                </div>
+
+                {/* SEARCH AND FILTER */}
+                <div className="flex flex-col sm:flex-row gap-3 mb-5">
+
+                  <div className="relative flex-1">
+
+                    <svg
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                    >
+                      <circle cx="11" cy="11" r="8"/>
+                      <path d="m21 21-4.35-4.35"/>
+                    </svg>
+
+                    <input
+                      type="text"
+                      value={txSearch}
+                      onChange={(e) => setTxSearch(e.target.value)}
+                      placeholder="Search transactions..."
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-3 text-xs outline-none focus:border-[#002147] focus:bg-white"
+                    />
+
+                  </div>
+
+                  <div className="flex gap-1 bg-slate-100 rounded-xl p-1">
+
+                    {[
+                      ['all', 'All'],
+                      ['credit', 'Credits'],
+                      ['debit', 'Debits']
+                    ].map(([key, label]) => (
+
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setTxFilter(key)}
+                        className={`px-3 py-2 rounded-lg text-[11px] font-bold transition ${
+                          txFilter === key
+                            ? 'bg-white text-[#002147] shadow-sm'
+                            : 'text-slate-500 hover:text-[#002147]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+
+                    ))}
+
+                  </div>
+
+                </div>
+
+                {/* TRANSACTION LIST */}
+                <div className="divide-y divide-slate-100">
+
+                  {filteredTransactions.map((t) => (
+
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() =>
+                        setActiveReceipt({
+                          reference: t.id?.slice(0, 12).toUpperCase(),
+                          amount: t.amount,
+                          currency: profile.currency,
+                          type: t.type,
+                          status: t.status || 'completed',
+                          date: t.created_at,
+                          sender_name: profile.full_name,
+                          sender_account: profile.account_id,
+                          description: t.description
+                        })
+                      }
+                      className="w-full py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 transition px-2 rounded-xl"
+                    >
+
+                      <div className="flex items-center gap-3 min-w-0">
+
+                        <div className={`w-11 h-11 rounded-xl flex items-center justify-center flex-shrink-0 text-lg font-bold ${
+                          t.type === 'credit'
+                            ? 'bg-emerald-50 text-emerald-600'
+                            : 'bg-slate-100 text-[#002147]'
+                        }`}>
+                          {t.type === 'credit' ? '↓' : '↑'}
+                        </div>
+
+                        <div className="min-w-0">
+
+                          <p className="text-sm font-semibold text-slate-800 truncate">
+                            {t.description || 'Account Transaction'}
+                          </p>
+
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            {new Date(t.created_at).toLocaleDateString(undefined, {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric'
+                            })}
+
+                            {' · '}
+
+                            <span className="capitalize">
+                              {t.status || 'Completed'}
+                            </span>
+                          </p>
+
+                        </div>
+
+                      </div>
+
+                      <div className="text-right flex-shrink-0">
+
+                        <p className={`text-sm font-bold ${
+                          t.type === 'credit'
+                            ? 'text-emerald-600'
+                            : 'text-slate-800'
+                        }`}>
+                          {t.type === 'credit' ? '+' : '−'}
+                          {formatMoney(t.amount, profile.currency)}
+                        </p>
+
+                        <p className="text-[10px] text-slate-400 mt-1">
+                          View receipt →
+                        </p>
+
+                      </div>
+
+                    </button>
+
+                  ))}
+
+                  {filteredTransactions.length === 0 && (
+
+                    <div className="py-14 text-center">
+
+                      <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto mb-3 text-2xl">
+                        ▤
+                      </div>
+
+                      <p className="text-sm font-semibold text-slate-600">
+                        No transactions found
+                      </p>
+
+                      <p className="text-xs text-slate-400 mt-1">
+                        Your account activity will appear here.
+                      </p>
+
+                    </div>
+
+                  )}
+
+                </div>
+
+              </div>
+            </section>
+
           </>
+
         )}
+
       </main>
 
-      {/* MOBILE BOTTOM BAR */}
-      <nav className="fixed bottom-0 left-0 right-0 w-full bg-white border-t border-slate-200 px-4 py-2.5 grid grid-cols-4 md:hidden z-[900]">
-        <button
-          onClick={() => setActiveTab('home')}
-          className={`py-1 text-center text-[11px] font-bold ${
-            activeTab === 'home' ? 'text-[#002147]' : 'text-slate-400'
-          }`}
-        >
-          Home
-        </button>
-        <button
-          onClick={() => handleQuickAction('transfer')}
-          className="py-1 text-center text-[11px] font-bold text-slate-600"
-        >
-          Transfer
-        </button>
-        <button
-          onClick={printStatementOfAccount}
-          className="py-1 text-center text-[11px] font-bold text-slate-600"
-        >
-          Statement
-        </button>
-        <button
-          onClick={() => setActiveTab('more')}
-          className={`py-1 text-center text-[11px] font-bold ${
-            activeTab === 'more' ? 'text-[#002147]' : 'text-slate-400'
-          }`}
-        >
-          Settings
-        </button>
+      {/* MOBILE NAVIGATION */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-xl border-t border-slate-200 grid grid-cols-4 px-2 py-3 md:hidden z-[900] shadow-lg">
+
+        {[
+          ['home', 'Home', '⌂'],
+          ['transfer', 'Transfer', '↗'],
+          ['statement', 'Statement', '▤'],
+          ['more', 'Settings', '⚙']
+        ].map(([key, label, icon]) => (
+
+          <button
+            key={key}
+            onClick={() => {
+
+              if (key === 'transfer') {
+                handleQuickAction('transfer');
+              } else if (key === 'statement') {
+                handleQuickAction('statement');
+              } else {
+                setActiveTab(key);
+              }
+
+            }}
+            className={`flex flex-col items-center gap-1 ${
+              activeTab === key
+                ? 'text-[#002147]'
+                : 'text-slate-400'
+            }`}
+          >
+
+            <span className="text-xl leading-none">
+              {icon}
+            </span>
+
+            <span className="text-[10px] font-bold">
+              {label}
+            </span>
+
+          </button>
+
+        ))}
+
       </nav>
 
-      {/* INTRA-BANK TRANSFER MODAL */}
+      {/* TRANSFER MODAL */}
       {showTransfer && (
-        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden bg-white border border-slate-200 shadow-2xl">
-            <header className="flex shrink-0 items-center justify-between bg-[#002147] px-6 py-4 text-white">
+
+        <div className="fixed inset-0 z-[5000] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+
+          <div className="w-full max-w-md max-h-[90vh] flex flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+
+            <header className="flex items-center justify-between bg-[#002147] px-6 py-5 text-white">
+
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E7C778]">
-                  FundFort Transfer
+
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#E7C778]">
+                  FundFort Banking
                 </p>
-                <h3 className="text-base font-bold mt-0.5">Send Money</h3>
+
+                <h3 className="text-lg font-bold mt-1">
+                  Send Money
+                </h3>
+
               </div>
+
               <button
-                type="button"
                 onClick={() => setShowTransfer(false)}
-                aria-label="Close transfer modal"
-                className="text-2xl leading-none text-white/80 hover:text-white cursor-pointer"
+                aria-label="Close transfer"
+                className="w-9 h-9 rounded-full bg-white/10 text-2xl hover:bg-white/20"
               >
-                &times;
+                ×
               </button>
+
             </header>
 
             <div className="overflow-y-auto p-6">
+
               {transferError && (
-                <div className="mb-4 border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
                   {transferError}
                 </div>
               )}
 
-              <form onSubmit={handleTransferSubmit} className="space-y-4">
+              <form onSubmit={handleTransferSubmit} className="space-y-5">
+
                 <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">
+
+                  <label className="block text-xs font-semibold text-slate-600 mb-2">
                     Recipient Account Number
                   </label>
+
                   <input
                     type="text"
                     required
                     value={transferForm.account_id}
-                    onChange={(e) => setTransferForm({ ...transferForm, account_id: e.target.value })}
+                    onChange={(e) =>
+                      setTransferForm({
+                        ...transferForm,
+                        account_id: e.target.value
+                      })
+                    }
                     placeholder="Enter account number"
-                    className="w-full border border-slate-300 px-3.5 py-2.5 font-mono text-sm outline-none focus:border-[#002147]"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#002147]"
                   />
+
                   {recipientLookup.loading && (
-                    <p className="mt-1.5 text-xs text-slate-400">Verifying account...</p>
+                    <p className="mt-2 text-xs text-slate-400">
+                      Verifying account...
+                    </p>
                   )}
+
                   {recipientLookup.name && (
-                    <div className="mt-2 bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-800">
-                      Beneficiary: {recipientLookup.name}
+                    <div className="mt-3 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-semibold text-emerald-700">
+                      ✓ Verified Beneficiary: {recipientLookup.name}
                     </div>
                   )}
+
                   {recipientLookup.error && (
-                    <p className="mt-1.5 text-xs font-semibold text-rose-600">{recipientLookup.error}</p>
+                    <p className="mt-2 text-xs text-rose-600">
+                      {recipientLookup.error}
+                    </p>
                   )}
+
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">
-                    Amount ({profile.currency || 'USD'})
+
+                  <label className="block text-xs font-semibold text-slate-600 mb-2">
+                    Transfer Amount ({profile.currency || 'USD'})
                   </label>
+
                   <input
                     type="number"
                     step="0.01"
                     min="0.01"
                     required
                     value={transferForm.amount}
-                    onChange={(e) => setTransferForm({ ...transferForm, amount: e.target.value })}
+                    onChange={(e) =>
+                      setTransferForm({
+                        ...transferForm,
+                        amount: e.target.value
+                      })
+                    }
                     placeholder="0.00"
-                    className="w-full border border-slate-300 px-3.5 py-2.5 text-base font-bold outline-none focus:border-[#002147]"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-lg font-bold outline-none focus:border-[#002147]"
                   />
+
                 </div>
 
                 <div>
-                  <label className="text-xs font-semibold text-[#002147] block mb-1.5">
-                    Description
+
+                  <label className="block text-xs font-semibold text-slate-600 mb-2">
+                    Payment Description
                   </label>
+
                   <input
                     type="text"
                     value={transferForm.description}
-                    onChange={(e) => setTransferForm({ ...transferForm, description: e.target.value })}
-                    placeholder="Payment narration"
-                    className="w-full border border-slate-300 px-3.5 py-2.5 text-sm outline-none focus:border-[#002147]"
+                    onChange={(e) =>
+                      setTransferForm({
+                        ...transferForm,
+                        description: e.target.value
+                      })
+                    }
+                    placeholder="What is this payment for?"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#002147]"
                   />
+
                 </div>
 
-                <div className="bg-slate-50 border border-slate-200 p-3.5">
-                  <label className="text-xs font-bold text-[#002147] block mb-1.5">
-                    Confirm Password
+                <div className="rounded-xl bg-slate-50 p-4 border border-slate-200">
+
+                  <label className="block text-xs font-semibold text-slate-600 mb-2">
+                    Confirm Account Password
                   </label>
+
                   <input
                     type="password"
                     required
                     value={transferForm.password}
-                    onChange={(e) => setTransferForm({ ...transferForm, password: e.target.value })}
-                    placeholder="Enter your password"
-                    className="w-full border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#002147]"
+                    onChange={(e) =>
+                      setTransferForm({
+                        ...transferForm,
+                        password: e.target.value
+                      })
+                    }
+                    placeholder="Enter password"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none focus:border-[#002147]"
                   />
+
                 </div>
 
                 <button
                   type="submit"
                   disabled={transferLoading || !recipientLookup.name}
-                  className="w-full bg-[#002147] text-white py-3.5 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition disabled:opacity-50 cursor-pointer"
+                  className={`w-full ${buttonClass} bg-[#002147] text-white py-4 text-sm font-bold hover:bg-[#07345F] disabled:opacity-50`}
                 >
-                  {transferLoading ? 'Processing...' : 'Send Money'}
+                  {transferLoading ? 'Processing Transfer...' : 'Continue Transfer'}
                 </button>
+
               </form>
+
             </div>
+
           </div>
+
         </div>
+
       )}
 
-      {/* TRANSACTION RECEIPT MODAL */}
+      {/* RECEIPT MODAL */}
       {activeReceipt && (
-        <div className="fixed inset-0 z-[5500] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md overflow-hidden bg-white border border-slate-200 shadow-2xl">
-            <div className="bg-[#002147] p-6 text-center text-white">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#E7C778]">
+
+        <div className="fixed inset-0 z-[5500] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-4">
+
+          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-2xl">
+
+            <div className="bg-gradient-to-br from-[#002147] to-[#07345F] p-7 text-center text-white">
+
+              <img
+                src="/logo.png"
+                alt="FundFort"
+                className="w-12 h-12 object-contain mx-auto mb-3"
+              />
+
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#E7C778]">
                 Transaction Receipt
               </p>
-              <h3 className="mt-2 text-3xl font-black">
+
+              <h3 className="text-3xl font-bold mt-3">
                 {formatMoney(activeReceipt.amount, activeReceipt.currency)}
               </h3>
+
+              <span className="inline-block mt-3 rounded-full bg-emerald-500/20 text-emerald-300 px-3 py-1 text-[10px] font-bold uppercase">
+                {activeReceipt.status}
+              </span>
+
             </div>
 
-            <div className="p-6 space-y-3 text-xs">
-              <div className="flex justify-between border-b border-slate-100 pb-2.5">
-                <span className="text-slate-500">Status</span>
-                <span className="font-bold uppercase text-emerald-700">{activeReceipt.status}</span>
-              </div>
-              {activeReceipt.recipient_name && (
-                <div className="flex justify-between border-b border-slate-100 pb-2.5">
-                  <span className="text-slate-500">Beneficiary</span>
-                  <span className="font-bold text-slate-900 text-right">
-                    {activeReceipt.recipient_name} ({activeReceipt.recipient_account})
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between border-b border-slate-100 pb-2.5">
-                <span className="text-slate-500">Description</span>
-                <span className="font-semibold text-slate-900 text-right max-w-[60%]">
-                  {activeReceipt.description || '—'}
-                </span>
-              </div>
-              <div className="flex justify-between border-b border-slate-100 pb-2.5">
-                <span className="text-slate-500">Reference</span>
-                <span className="font-mono font-bold text-slate-800">{activeReceipt.reference || '—'}</span>
-              </div>
-              <div className="flex justify-between pb-2">
-                <span className="text-slate-500">Date &amp; Time</span>
-                <span className="text-slate-700">{new Date(activeReceipt.date).toLocaleString()}</span>
-              </div>
+            <div className="p-6 space-y-4">
 
-              <div className="pt-3 grid grid-cols-2 gap-2.5">
+              {[
+                [
+                  'Beneficiary',
+                  activeReceipt.recipient_name
+                    ? `${activeReceipt.recipient_name} (${activeReceipt.recipient_account})`
+                    : null
+                ],
+                ['Description', activeReceipt.description || '—'],
+                ['Reference', activeReceipt.reference || '—'],
+                ['Date & Time', new Date(activeReceipt.date).toLocaleString()]
+              ].filter(([, value]) => value !== null).map(([label, value]) => (
+
+                <div
+                  key={label}
+                  className="flex justify-between gap-4 border-b border-slate-100 pb-3"
+                >
+
+                  <span className="text-xs text-slate-400">
+                    {label}
+                  </span>
+
+                  <span className="text-xs font-semibold text-slate-800 text-right break-all">
+                    {value}
+                  </span>
+
+                </div>
+
+              ))}
+
+              <div className="grid grid-cols-2 gap-3 pt-3">
+
                 <button
-                  type="button"
                   onClick={() => shareToWhatsApp(activeReceipt)}
-                  className="bg-emerald-600 py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-emerald-700 transition cursor-pointer"
+                  className={`${buttonClass} bg-emerald-600 text-white py-3 text-xs font-bold hover:bg-emerald-700`}
                 >
                   WhatsApp
                 </button>
+
                 <button
-                  type="button"
                   onClick={() => printReceiptPDF(activeReceipt)}
-                  className="bg-[#002147] py-3 text-xs font-bold uppercase tracking-wider text-white hover:bg-[#07345F] transition cursor-pointer"
+                  className={`${buttonClass} bg-[#002147] text-white py-3 text-xs font-bold hover:bg-[#07345F]`}
                 >
-                  Print PDF
+                  Print Receipt
                 </button>
+
               </div>
 
               <button
-                type="button"
                 onClick={() => setActiveReceipt(null)}
-                className="w-full border border-slate-300 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                className={`w-full ${buttonClass} border border-slate-200 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50`}
               >
-                Close
+                Close Receipt
               </button>
+
             </div>
+
           </div>
+
         </div>
+
       )}
 
       {/* RESTRICTION MODAL */}
       {restriction && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[5000] p-6">
-          <div className="bg-white border border-slate-200 p-7 max-w-sm w-full text-center shadow-2xl">
-            <h3 className="text-lg font-bold mb-2 text-[#002147]">{restriction.title}</h3>
-            <p className="text-slate-500 mb-6 text-xs leading-6">{restriction.reason}</p>
+
+        <div className="fixed inset-0 z-[6000] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-5">
+
+          <div className="w-full max-w-sm rounded-2xl bg-white p-7 text-center shadow-2xl">
+
+            <div className="w-14 h-14 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center text-2xl mx-auto mb-4">
+              !
+            </div>
+
+            <h3 className="text-lg font-bold text-[#002147]">
+              {restriction.title}
+            </h3>
+
+            <p className="text-xs leading-6 text-slate-500 mt-3 mb-6">
+              {restriction.reason}
+            </p>
+
             <button
-              type="button"
               onClick={() => setRestriction(null)}
-              className="w-full bg-[#002147] text-white py-3 text-xs font-bold uppercase tracking-widest hover:bg-[#07345F] transition cursor-pointer"
+              className={`w-full ${buttonClass} bg-[#002147] text-white py-3.5 text-xs font-bold hover:bg-[#07345F]`}
             >
-              OK
+              Understood
             </button>
+
           </div>
+
         </div>
+
       )}
+
     </div>
   );
 }
