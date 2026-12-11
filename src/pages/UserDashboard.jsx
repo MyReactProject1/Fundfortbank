@@ -299,164 +299,91 @@ export default function UserDashboard() {
     }
   };
 
-  // PRINT RECEIPT
+  // PRINT RECEIPT - PROFESSIONAL BANK DESIGN
   const printReceiptPDF = (receipt) => {
-    const win = window.open('', '_blank', 'width=720,height=900');
+    const win = window.open('', '_blank', 'width=800,height=1000');
 
-    if (!win) return;
+    if (!win) {
+      alert('Please allow pop-ups to print your receipt.');
+      return;
+    }
 
-    const formattedAmt = formatMoney(
-      receipt.amount,
-      receipt.currency || profile.currency
-    );
+    const safe = (value) =>
+      String(value ?? '—').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+    const dateValue = receipt.date || receipt.created_at;
+    const parsedDate = dateValue ? new Date(dateValue) : null;
+    const transactionDate = parsedDate && !isNaN(parsedDate.getTime())
+      ? parsedDate.toLocaleString()
+      : 'Date unavailable';
+    const amount = formatMoney(receipt.amount, receipt.currency || profile.currency);
 
     win.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
-        <title>FundFort Transaction Receipt</title>
+        <title>FundFort Bank - Transaction Receipt</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-          body {
-            font-family: Arial, sans-serif;
-            padding: 32px;
-            color: #0f172a;
-            background: #fff;
-          }
-
-          .card {
-            max-width: 560px;
-            margin: auto;
-            border: 1px solid #e2e8f0;
-            border-radius: 16px;
-            overflow: hidden;
-          }
-
-          .header {
-            background: #002147;
-            color: white;
-            padding: 25px;
-          }
-
-          .body {
-            padding: 28px;
-          }
-
-          .amount {
-            background: #f8fafc;
-            text-align: center;
-            padding: 22px;
-            border-radius: 12px;
-            margin-bottom: 24px;
-          }
-
-          .amount h1 {
-            color: #002147;
-            font-size: 30px;
-          }
-
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 13px;
-          }
-
-          td {
-            padding: 12px 0;
-            border-bottom: 1px solid #e2e8f0;
-          }
-
-          td:last-child {
-            text-align: right;
-            font-weight: bold;
-          }
-
-          .footer {
-            text-align: center;
-            padding: 18px;
-            color: #64748b;
-            font-size: 11px;
-          }
-
+          * { box-sizing: border-box; }
+          body { font-family: Arial, sans-serif; background: #f1f5f9; color: #172033; margin: 0; padding: 25px; }
+          .receipt { max-width: 650px; margin: auto; background: white; border: 1px solid #dce3ec; border-radius: 10px; overflow: hidden; }
+          .header { background: #002147; color: white; padding: 25px; display: flex; align-items: center; gap: 18px; }
+          .logo { width: 65px; height: 65px; object-fit: contain; background: white; border-radius: 8px; padding: 4px; }
+          .bank-name { font-size: 23px; font-weight: bold; letter-spacing: 1px; margin-bottom: 7px; }
+          .subtitle { font-size: 12px; color: #dbeafe; }
+          .content { padding: 28px; }
+          .receipt-title { font-size: 19px; color: #002147; font-weight: bold; margin-bottom: 20px; }
+          .amount-box { background: #f1f5f9; border: 1px solid #dce3ec; padding: 25px; text-align: center; border-radius: 8px; margin-bottom: 25px; }
+          .amount-box small { color: #64748b; font-weight: bold; letter-spacing: 1px; }
+          .amount-box h1 { color: #002147; font-size: 30px; margin: 12px 0; overflow-wrap: anywhere; }
+          .status { display: inline-block; background: #dcfce7; color: #166534; padding: 6px 12px; border-radius: 20px; font-size: 11px; font-weight: bold; }
+          table { width: 100%; border-collapse: collapse; font-size: 13px; }
+          td { padding: 13px 8px; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; }
+          td:first-child { color: #64748b; width: 38%; }
+          td:last-child { text-align: right; font-weight: 600; }
+          .footer { background: #f8fafc; text-align: center; padding: 20px; color: #64748b; font-size: 11px; border-top: 1px solid #e2e8f0; }
           @media print {
-            body { padding: 0; }
+            @page { size: A4 portrait; margin: 12mm; }
+            body { padding: 0; background: white; }
+            .receipt { max-width: 100%; border: 1px solid #ddd; }
+            .header, .amount-box, .footer { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           }
         </style>
       </head>
-
       <body>
-        <div class="card">
-
-          <div class="header" style="display:flex;align-items:center;gap:16px;">
-            <img src="${window.location.origin}/logo.png" alt="FundFort Bank logo" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;padding:5px;" />
+        <div class="receipt">
+          <div class="header">
+            <img src="${window.location.origin}/logo.png" class="logo" alt="FundFort Bank">
             <div>
-              <h2 style="margin:0 0 6px;font-size:22px;letter-spacing:1px;">FUNDFORT BANK</h2>
-              <small>Official Transaction Receipt</small>
+              <div class="bank-name">FUNDFORT BANK</div>
+              <div class="subtitle">Secure Banking • Transaction Receipt</div>
             </div>
           </div>
-
-          <div class="body">
-
-            <div class="amount">
+          <div class="content">
+            <div class="receipt-title">TRANSACTION RECEIPT</div>
+            <div class="amount-box">
               <small>TRANSACTION AMOUNT</small>
-              <h1>${formattedAmt}</h1>
+              <h1>${safe(amount)}</h1>
+              <span class="status">${safe(receipt.status || 'COMPLETED').toUpperCase()}</span>
             </div>
-
             <table>
-              <tr>
-                <td>Status</td>
-                <td>${String(receipt.status || 'COMPLETED').toUpperCase()}</td>
-              </tr>
-
-              <tr>
-                <td>Date</td>
-                <td>${new Date(receipt.date).toLocaleString()}</td>
-              </tr>
-
-              <tr>
-                <td>Reference</td>
-                <td>${receipt.reference || '—'}</td>
-              </tr>
-
-              <tr>
-                <td>Account Holder</td>
-                <td>${receipt.sender_name || profile.full_name}</td>
-              </tr>
-
-              <tr>
-                <td>Account Number</td>
-                <td>${receipt.sender_account || profile.account_id}</td>
-              </tr>
-
-              ${
-                receipt.recipient_name
-                  ? `<tr>
-                      <td>Beneficiary</td>
-                      <td>${receipt.recipient_name} (${receipt.recipient_account})</td>
-                    </tr>`
-                  : ''
-              }
-
-              <tr>
-                <td>Description</td>
-                <td>${receipt.description || '—'}</td>
-              </tr>
+              <tr><td>Transaction Date</td><td>${safe(transactionDate)}</td></tr>
+              <tr><td>Reference Number</td><td>${safe(receipt.reference || receipt.reference_number)}</td></tr>
+              <tr><td>Account Holder</td><td>${safe(receipt.sender_name || profile.full_name)}</td></tr>
+              <tr><td>Account Number</td><td>${safe(receipt.sender_account || profile.account_id)}</td></tr>
+              ${receipt.recipient_name ? `<tr><td>Beneficiary</td><td>${safe(receipt.recipient_name)}</td></tr><tr><td>Beneficiary Account</td><td>${safe(receipt.recipient_account)}</td></tr>` : ''}
+              <tr><td>Description</td><td>${safe(receipt.description)}</td></tr>
             </table>
-
           </div>
-
-          <div class="footer">
-            FundFort Bank • Electronic Transaction Receipt
-          </div>
-
+          <div class="footer">FUNDFORT BANK<br><br>Electronic Transaction Receipt</div>
         </div>
-
-        <script>
-          window.onload = () => window.print();
-        </script>
+        <script>window.onload = () => setTimeout(() => window.print(), 500);</script>
       </body>
       </html>
     `);
-
     win.document.close();
   };
 
@@ -486,125 +413,132 @@ export default function UserDashboard() {
     );
   };
 
-  // STATEMENT OF ACCOUNT
+  // STATEMENT OF ACCOUNT - PROFESSIONAL BANK DESIGN
   const printStatementOfAccount = () => {
-    const win = window.open('', '_blank', 'width=850,height=1000');
+    const win = window.open('', '_blank', 'width=900,height=1100');
 
-    if (!win) return;
+    if (!win) {
+      alert('Please allow pop-ups to print your statement.');
+      return;
+    }
 
-    const rows = transactions.map((t) => `
-      <tr>
-        <td>${new Date(t.created_at).toLocaleDateString()}</td>
-        <td>${t.description || 'Transaction'}</td>
-        <td>${t.type}</td>
-        <td style="text-align:right;">
-          ${t.type === 'credit' ? '+' : '-'}
-          ${formatMoney(t.amount, profile.currency)}
-        </td>
-        <td>${t.status || 'completed'}</td>
-      </tr>
-    `).join('');
+    const safe = (value) =>
+      String(value ?? '—').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+
+    const formatDate = (value) => {
+      if (!value) return 'Date unavailable';
+      const date = new Date(value);
+      return isNaN(date.getTime()) ? 'Date unavailable' : date.toLocaleDateString();
+    };
+
+    const sortedTransactions = [...transactions].sort((a, b) =>
+      new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    );
+
+    const rows = sortedTransactions.map((t) => {
+      const isCredit = String(t.type || '').toLowerCase() === 'credit';
+      return `
+        <tr>
+          <td>${safe(formatDate(t.created_at))}</td>
+          <td class="description">${safe(t.description || 'Transaction')}</td>
+          <td><span class="type ${isCredit ? 'credit' : 'debit'}">${safe(t.type || '—')}</span></td>
+          <td class="amount">${isCredit ? '+' : '-'}${safe(formatMoney(t.amount, profile.currency))}</td>
+          <td>${safe(String(t.status || 'Completed').toUpperCase())}</td>
+        </tr>
+      `;
+    }).join('');
 
     win.document.write(`
       <!DOCTYPE html>
       <html>
       <head>
-        <title>FundFort Statement</title>
-
+        <title>FundFort Bank - Statement of Account</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <style>
-          body {
-            font-family: Arial, sans-serif;
-            padding: 32px;
-            color: #0f172a;
-          }
-
-          .top {
-            display: flex;
-            justify-content: space-between;
-            border-bottom: 3px solid #002147;
-            padding-bottom: 18px;
-          }
-
-          .meta {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 15px;
-            background: #f8fafc;
-            padding: 18px;
-            margin: 25px 0;
-          }
-
-          table {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 12px;
-          }
-
-          th {
-            background: #002147;
-            color: white;
-            padding: 12px;
-            text-align: left;
-          }
-
-          td {
-            padding: 11px;
-            border-bottom: 1px solid #e2e8f0;
-          }
-
+          * { box-sizing: border-box; }
+          body { font-family: Arial, sans-serif; background: #f1f5f9; color: #172033; margin: 0; padding: 25px; }
+          .statement { max-width: 1100px; margin: auto; background: white; padding: 28px; border: 1px solid #e2e8f0; }
+          .header { display: flex; align-items: center; justify-content: space-between; gap: 15px; border-bottom: 4px solid #002147; padding-bottom: 20px; }
+          .brand { display: flex; align-items: center; gap: 15px; }
+          .logo { width: 72px; height: 72px; object-fit: contain; }
+          .bank-name { font-size: 25px; font-weight: bold; color: #002147; letter-spacing: 1px; }
+          .bank-subtitle { color: #64748b; font-size: 12px; margin-top: 6px; }
+          .generated { font-size: 10px; color: #64748b; text-align: right; }
+          .document-title { margin: 25px 0 18px; color: #002147; font-size: 20px; font-weight: bold; }
+          .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 25px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; padding: 18px; margin-bottom: 25px; font-size: 12px; }
+          .meta-item { overflow-wrap: anywhere; }
+          .meta-item strong { color: #002147; }
+          .balance { grid-column: 1 / -1; background: #002147; color: white; padding: 14px; border-radius: 5px; font-size: 14px; }
+          .balance strong { color: white; }
+          .section-title { color: #002147; font-weight: bold; font-size: 14px; margin-bottom: 12px; }
+          table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10px; }
+          th { background: #002147; color: white; padding: 10px 6px; text-align: left; font-size: 10px; }
+          td { padding: 9px 6px; border-bottom: 1px solid #e2e8f0; overflow-wrap: anywhere; vertical-align: top; }
+          tbody tr:nth-child(even) { background: #f8fafc; }
+          .amount { text-align: right; font-weight: bold; }
+          .type { font-weight: bold; text-transform: uppercase; font-size: 9px; }
+          .credit { color: #15803d; }
+          .debit { color: #b91c1c; }
+          .footer { margin-top: 25px; padding-top: 15px; border-top: 1px solid #e2e8f0; text-align: center; color: #64748b; font-size: 10px; line-height: 1.7; }
           @media print {
-            body { padding: 0; }
+            @page { size: A4 portrait; margin: 10mm; }
+            body { background: white; padding: 0; }
+            .statement { max-width: none; padding: 0; border: none; }
+            .header, th, .balance { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            thead { display: table-header-group; }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+            .footer { break-inside: avoid; }
+          }
+          @media screen and (max-width: 600px) {
+            body { padding: 8px; }
+            .statement { padding: 12px; }
+            .bank-name { font-size: 18px; }
+            .logo { width: 54px; height: 54px; }
+            .meta { gap: 10px; padding: 12px; }
+            table { font-size: 8px; }
+            th, td { padding: 6px 3px; }
           }
         </style>
       </head>
-
       <body>
-
-        <div class="top">
-
-          <div>
-            <h1 style="color:#002147;">FUNDFORT BANK</h1>
-            <p>Statement of Account</p>
+        <div class="statement">
+          <div class="header">
+            <div class="brand">
+              <img src="${window.location.origin}/logo.png" class="logo" alt="FundFort Bank Logo">
+              <div>
+                <div class="bank-name">FUNDFORT BANK</div>
+                <div class="bank-subtitle">Your Trusted Banking Partner</div>
+              </div>
+            </div>
+            <div class="generated">GENERATED ON<br>${safe(new Date().toLocaleString())}</div>
           </div>
-
-          <div>
-            Generated: ${new Date().toLocaleString()}
+          <div class="document-title">STATEMENT OF ACCOUNT</div>
+          <div class="meta">
+            <div class="meta-item"><strong>Account Name:</strong><br>${safe(profile.full_name)}</div>
+            <div class="meta-item"><strong>Account Number:</strong><br>${safe(profile.account_id)}</div>
+            <div class="meta-item"><strong>Email Address:</strong><br>${safe(profile.email)}</div>
+            <div class="meta-item"><strong>Currency:</strong><br>${safe(profile.currency || 'USD')}</div>
+            <div class="balance"><strong>AVAILABLE BALANCE:</strong> ${safe(formatMoney(profile.balance, profile.currency))}</div>
           </div>
-
+          <div class="section-title">TRANSACTION HISTORY</div>
+          <table>
+            <thead><tr>
+              <th style="width:15%">Date</th>
+              <th style="width:32%">Description</th>
+              <th style="width:12%">Type</th>
+              <th style="width:23%;text-align:right;">Amount</th>
+              <th style="width:18%">Status</th>
+            </tr></thead>
+            <tbody>${rows || '<tr><td colspan="5" style="text-align:center;padding:25px;">No transactions recorded.</td></tr>'}</tbody>
+          </table>
+          <div class="footer">FUNDFORT BANK<br>Statement of Account<br>This document was generated electronically.</div>
         </div>
-
-        <div class="meta">
-          <div><b>Account Name:</b> ${profile.full_name}</div>
-          <div><b>Account Number:</b> ${profile.account_id}</div>
-          <div><b>Email:</b> ${profile.email}</div>
-          <div><b>Currency:</b> ${profile.currency || 'USD'}</div>
-          <div><b>Available Balance:</b> ${formatMoney(profile.balance, profile.currency)}</div>
-        </div>
-
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Description</th>
-              <th>Type</th>
-              <th>Amount</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            ${rows || '<tr><td colspan="5">No transactions recorded.</td></tr>'}
-          </tbody>
-        </table>
-
-        <script>
-          window.onload = () => window.print();
-        </script>
-
+        <script>window.onload = () => setTimeout(() => window.print(), 500);</script>
       </body>
       </html>
     `);
-
     win.document.close();
   };
 
