@@ -386,9 +386,12 @@ export default function UserDashboard() {
       <body>
         <div class="card">
 
-          <div class="header">
-            <h2>FUNDFORT BANK</h2>
-            <small>Transaction Receipt</small>
+          <div class="header" style="display:flex;align-items:center;gap:16px;">
+            <img src="${window.location.origin}/logo.png" alt="FundFort Bank logo" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;padding:5px;" />
+            <div>
+              <h2 style="margin:0 0 6px;font-size:22px;letter-spacing:1px;">FUNDFORT BANK</h2>
+              <small>Official Transaction Receipt</small>
+            </div>
           </div>
 
           <div class="body">
@@ -724,6 +727,14 @@ export default function UserDashboard() {
 
   // QUICK ACTIONS
   const handleQuickAction = (action) => {
+    if (action === 'external-transfer') {
+      setRestriction({
+        title: 'Other Bank Transfers Unavailable',
+        reason: 'Transfers to other financial institutions are currently unavailable on your account. Please visit your nearest FundFort Bank branch or contact customer service for assistance.'
+      });
+      return;
+    }
+
     if (action === 'transfer') {
       if (profile.account_status === 'frozen') {
         setRestriction({
@@ -1304,6 +1315,11 @@ export default function UserDashboard() {
                     icon: '↗',
                     action: () => handleQuickAction('transfer'),
                     primary: true
+                  },
+                  {
+                    title: 'Other Banks',
+                    icon: '⇄',
+                    action: () => handleQuickAction('external-transfer')
                   },
                   {
                     title: 'Statement',
